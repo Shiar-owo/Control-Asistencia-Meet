@@ -1,0 +1,21 @@
+# Datos personales (correos, nombres): no subir al repo
+raw/*
+reportes/*
+
+# Mantener las carpetas vacías en el repo
+!raw/.gitkeep
+!reportes/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
