@@ -1,0 +1,1 @@
+python3 script_asistencia.py lista.csv raw/
