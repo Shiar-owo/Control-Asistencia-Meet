@@ -2,9 +2,13 @@
 raw/*
 reportes/*
 
-# Mantener las carpetas vacías en el repo
+# Mantener las carpetas en el repo
 !raw/.gitkeep
 !reportes/.gitkeep
+
+# Archivos de ejemplo (datos ficticios)
+!raw/01-12-2026.csv
+!reportes/01-12-26.csv
 
 # Python
 __pycache__/
