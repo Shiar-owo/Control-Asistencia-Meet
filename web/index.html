@@ -4,43 +4,103 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Control de Asistencia CEPRUNSA — Google Meet</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("cepre-asistencia-theme");
+        var theme = (saved === "dark" || saved === "light")
+          ? saved
+          : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-brand">
-        <span class="brand-badge" aria-hidden="true">CA</span>
+        <span class="brand-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+            <path d="M16 2v4M8 2v4M3 10h18"></path>
+            <path d="m9 16 2 2 4-4"></path>
+          </svg>
+        </span>
         <div>
           <h1 class="brand-title">Control de Asistencia CEPRUNSA — Google Meet</h1>
           <p class="brand-subtitle" id="topbar-estado-lista">Cargando configuración...</p>
         </div>
       </div>
       <div class="topbar-actions">
-        <button type="button" class="btn btn-secondary" id="btn-abrir-carpeta-reportes">
-          Abrir carpeta reportes/
+        <button type="button" class="btn btn-secondary btn-icon" id="btn-toggle-tema" aria-label="Cambiar entre modo claro y modo oscuro" title="Cambiar tema">
+          <span class="theme-icon-slot" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </span>
+          <span class="theme-label">Modo oscuro</span>
         </button>
-        <button type="button" class="btn btn-danger-outline" id="btn-apagar-servidor">
-          Apagar servidor
+        <button type="button" class="btn btn-secondary btn-icon" id="btn-abrir-carpeta-reportes">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>Abrir carpeta reportes/</span>
+        </button>
+        <button type="button" class="btn btn-danger-outline btn-icon" id="btn-apagar-servidor">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+          <span>Apagar servidor</span>
         </button>
       </div>
     </div>
     <nav class="tabs-nav" aria-label="Secciones principales">
       <div class="tabs-inner" role="tablist">
         <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="subir" id="tab-btn-subir">
-          Subir informes
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <span>Subir informes</span>
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dia" id="tab-btn-dia">
-          Por día
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span>Por día</span>
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="estudiante" id="tab-btn-estudiante">
-          Por estudiante
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+          <span>Por estudiante</span>
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="matriz" id="tab-btn-matriz">
-          Resumen y Matriz
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span>Resumen y Matriz</span>
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="lista" id="tab-btn-lista">
-          Lista base
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>Lista base</span>
         </button>
       </div>
     </nav>
@@ -105,7 +165,13 @@
 
           <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra archivos CSV aquí o haz clic para seleccionar">
             <input type="file" id="input-archivos" accept=".csv,text/csv" multiple class="sr-only">
-            <div class="dropzone-icon" aria-hidden="true">CSV</div>
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </div>
             <p class="dropzone-title">Arrastra aquí tus informes de Google Meet (.csv)</p>
             <p class="dropzone-sub">o haz clic para examinar archivos (soporta múltiples archivos a la vez)</p>
           </div>
@@ -189,9 +255,17 @@
             <label for="est-buscar">Apellidos, nombres o correo</label>
             <input type="search" id="est-buscar" placeholder="Ej. Perez, Ana o correo...">
           </div>
+          <div class="est-sidebar-controls">
+            <label class="toggle-chip">
+              <input type="checkbox" id="est-solo-faltas">
+              <span>Solo con faltas</span>
+            </label>
+            <span class="muted small-count" id="est-lista-resumen"></span>
+          </div>
           <div id="est-lista-resultados" class="est-lista-resultados">
             <p class="empty-state">Cargando estudiantes...</p>
           </div>
+          <div id="est-lista-paginacion" class="pagination-bar is-hidden"></div>
         </div>
 
         <div class="estudiante-detalle" id="est-detalle">
@@ -262,7 +336,6 @@
               <option value="alfabetico">Alfabético (Apellidos)</option>
               <option value="mas_faltas">Mayor número de faltas</option>
               <option value="menor_pct">Menor % de asistencia</option>
-              <option value="mayor_racha">Mayor racha de faltas</option>
             </select>
           </div>
         </div>

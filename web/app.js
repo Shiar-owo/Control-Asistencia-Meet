@@ -26,6 +26,13 @@
     estudiantesLista: [],
     estudianteSeleccionadoCorreo: "",
     estudianteDetalle: null,
+    estSoloFaltas: false,
+    estPagina: 1,
+    estPorPagina: 10,
+    estHistFiltro: "",
+    estHistPagina: 1,
+    estHistPorPagina: 10,
+    tema: "light",
     matrizVista: "resumen",
     matrizOrden: "alfabetico",
     matrizData: null,
@@ -63,6 +70,106 @@
     const h = Math.floor(total / 60);
     const m = total % 60;
     return `${h} h ${String(m).padStart(2, "0")} min`;
+  }
+
+  // -------------------------------------------------------------------------
+  // Tema claro / oscuro y paginación reutilizable
+  // -------------------------------------------------------------------------
+  const THEME_STORAGE_KEY = "cepre-asistencia-theme";
+
+  function obtenerTemaInicial() {
+    const actual = document.documentElement.dataset.theme;
+    if (actual === "dark" || actual === "light") return actual;
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+      if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        return "dark";
+      }
+    } catch (_e) {
+      // Ignorar si localStorage no está disponible
+    }
+    return "light";
+  }
+
+  function actualizarBotonTema(tema) {
+    const btn = document.getElementById("btn-toggle-tema");
+    if (!btn) return;
+    const esOscuro = tema === "dark";
+    const icono = esOscuro
+      ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>`
+      : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`;
+    const slot = btn.querySelector(".theme-icon-slot");
+    const label = btn.querySelector(".theme-label");
+    if (slot) slot.innerHTML = icono;
+    if (label) label.textContent = esOscuro ? "Modo claro" : "Modo oscuro";
+    btn.setAttribute("aria-pressed", esOscuro ? "true" : "false");
+    btn.title = esOscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro";
+  }
+
+  function aplicarTema(tema, persistir = true) {
+    const valido = tema === "dark" ? "dark" : "light";
+    state.tema = valido;
+    document.documentElement.dataset.theme = valido;
+    if (persistir) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, valido);
+      } catch (_e) {
+        // Ignorar si localStorage está bloqueado
+      }
+    }
+    actualizarBotonTema(valido);
+  }
+
+  function construirPaginasVisibles(actual, total, maxBotones = 7) {
+    if (total <= maxBotones) {
+      return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    const paginas = [1];
+    const radio = maxBotones <= 5 ? 1 : 2;
+    let ini = Math.max(2, actual - radio);
+    let fin = Math.min(total - 1, actual + radio);
+    if (actual <= radio + 2) {
+      fin = Math.min(total - 1, maxBotones - 2);
+    } else if (actual >= total - radio - 1) {
+      ini = Math.max(2, total - maxBotones + 3);
+    }
+    if (ini > 2) paginas.push("...");
+    for (let p = ini; p <= fin; p++) paginas.push(p);
+    if (fin < total - 1) paginas.push("...");
+    paginas.push(total);
+    return paginas;
+  }
+
+  function renderPaginacionHtml(paginaActual, totalPaginas, totalItems, inicio, fin, scope, compact = false) {
+    if (!totalItems || totalPaginas <= 1) {
+      return totalItems
+        ? `<div class="pagination-bar ${compact ? "pagination-compact" : ""}">
+            <span class="pagination-info">Mostrando ${inicio + 1}–${fin} de ${totalItems}</span>
+          </div>`
+        : "";
+    }
+    const items = construirPaginasVisibles(paginaActual, totalPaginas, compact ? 5 : 7);
+    const scopeEsc = escapeHtml(scope);
+    const botonesHtml = items
+      .map((item) => {
+        if (item === "...") {
+          return `<span class="page-ellipsis" aria-hidden="true">&hellip;</span>`;
+        }
+        return `<button type="button" class="page-btn ${item === paginaActual ? "is-active" : ""}" data-page-scope="${scopeEsc}" data-page="${item}" aria-label="Página ${item}">${item}</button>`;
+      })
+      .join("");
+
+    return `
+      <div class="pagination-bar ${compact ? "pagination-compact" : ""}">
+        <span class="pagination-info">Mostrando ${inicio + 1}–${fin} de ${totalItems}</span>
+        <div class="pagination-controls" role="navigation" aria-label="Paginación">
+          <button type="button" class="page-btn" data-page-scope="${scopeEsc}" data-page="${paginaActual - 1}" ${paginaActual <= 1 ? "disabled" : ""} aria-label="Página anterior">&lsaquo;</button>
+          ${botonesHtml}
+          <button type="button" class="page-btn" data-page-scope="${scopeEsc}" data-page="${paginaActual + 1}" ${paginaActual >= totalPaginas ? "disabled" : ""} aria-label="Página siguiente">&rsaquo;</button>
+        </div>
+      </div>
+    `;
   }
 
   function fmtTamano(bytes) {
@@ -1132,6 +1239,22 @@
   // -------------------------------------------------------------------------
   // Pestaña 3: Por estudiante
   // -------------------------------------------------------------------------
+  function obtenerEstudiantesSidebarFiltrados() {
+    if (!state.estSoloFaltas) return state.estudiantesLista;
+    return state.estudiantesLista.filter((est) => Number(est.faltas) > 0);
+  }
+
+  function ubicarPaginaEstudiante(correo) {
+    if (!correo) return;
+    const filtrados = obtenerEstudiantesSidebarFiltrados();
+    const idx = filtrados.findIndex(
+      (est) => normTexto(est.correo) === normTexto(correo)
+    );
+    if (idx >= 0) {
+      state.estPagina = Math.floor(idx / state.estPorPagina) + 1;
+    }
+  }
+
   async function cargarEstudiantesSidebar() {
     const q = document.getElementById("est-buscar").value.trim();
     const params = new URLSearchParams();
@@ -1141,28 +1264,56 @@
     try {
       const data = await apiJson(`/api/estudiantes?${params.toString()}`);
       state.estudiantesLista = data.estudiantes || [];
+      if (state.estudianteSeleccionadoCorreo) {
+        ubicarPaginaEstudiante(state.estudianteSeleccionadoCorreo);
+      }
       renderEstudiantesSidebar();
     } catch (err) {
       cont.innerHTML = `<p class="empty-state">${escapeHtml(err.message)}</p>`;
+      const pagEl = document.getElementById("est-lista-paginacion");
+      if (pagEl) pagEl.classList.add("is-hidden");
     }
   }
 
   function renderEstudiantesSidebar() {
     const cont = document.getElementById("est-lista-resultados");
-    if (!state.estudiantesLista.length) {
-      cont.innerHTML = `<p class="empty-state">No se encontraron estudiantes.</p>`;
+    const resumenEl = document.getElementById("est-lista-resumen");
+    const pagEl = document.getElementById("est-lista-paginacion");
+    const filtrados = obtenerEstudiantesSidebarFiltrados();
+    const total = filtrados.length;
+
+    if (resumenEl) {
+      resumenEl.textContent = `${total} estudiante${total === 1 ? "" : "s"}`;
+    }
+
+    if (!total) {
+      cont.innerHTML = `<p class="empty-state">${
+        state.estSoloFaltas
+          ? "No hay estudiantes con faltas para este criterio."
+          : "No se encontraron estudiantes."
+      }</p>`;
+      if (pagEl) {
+        pagEl.innerHTML = "";
+        pagEl.classList.add("is-hidden");
+      }
       return;
     }
 
-    cont.innerHTML = state.estudiantesLista
-      .map((est, idx) => {
+    const totalPaginas = Math.max(1, Math.ceil(total / state.estPorPagina));
+    state.estPagina = Math.min(Math.max(1, state.estPagina), totalPaginas);
+    const inicio = (state.estPagina - 1) * state.estPorPagina;
+    const fin = Math.min(total, inicio + state.estPorPagina);
+    const paginaItems = filtrados.slice(inicio, fin);
+
+    cont.innerHTML = paginaItems
+      .map((est) => {
         const selected =
           normTexto(est.correo) === normTexto(state.estudianteSeleccionadoCorreo);
-        const alertaBadge = est.alerta_faltas
-          ? `<span class="badge badge-casi">${est.racha_faltas_actual >= 2 ? `Racha ${est.racha_faltas_actual} F` : `${est.faltas} F`}</span>`
+        const alertaBadge = Number(est.faltas) >= 3
+          ? `<span class="badge badge-casi">Alerta</span>`
           : "";
         return `
-          <button type="button" class="est-item-btn ${selected ? "is-selected" : ""}" data-idx="${idx}">
+          <button type="button" class="est-item-btn ${selected ? "is-selected" : ""}" data-correo="${escapeHtml(est.correo)}">
             <span class="est-item-name">${escapeHtml(est.apellidos)}, ${escapeHtml(est.nombres)}</span>
             <span class="est-item-mail mono-text">${escapeHtml(est.correo)}</span>
             <span class="est-item-badges">
@@ -1176,24 +1327,34 @@
         `;
       })
       .join("");
-  }
 
-  function calcularRachasHistorial(historial) {
-    let actual = 0;
-    let max = 0;
-    for (const h of historial) {
-      if (h.asistencia === "F") {
-        actual += 1;
-        if (actual > max) max = actual;
+    if (pagEl) {
+      if (totalPaginas > 1) {
+        pagEl.innerHTML = renderPaginacionHtml(
+          state.estPagina,
+          totalPaginas,
+          total,
+          inicio,
+          fin,
+          "est-sidebar",
+          true
+        );
+        pagEl.classList.remove("is-hidden");
       } else {
-        actual = 0;
+        pagEl.innerHTML = "";
+        pagEl.classList.add("is-hidden");
       }
     }
-    return { actual, max };
   }
 
   async function seleccionarEstudiante(correo) {
+    const cambioEstudiante =
+      normTexto(correo) !== normTexto(state.estudianteSeleccionadoCorreo);
     state.estudianteSeleccionadoCorreo = correo;
+    if (cambioEstudiante) {
+      state.estHistPagina = 1;
+    }
+    ubicarPaginaEstudiante(correo);
     renderEstudiantesSidebar();
     const cont = document.getElementById("est-detalle");
 
@@ -1223,10 +1384,29 @@
     const promMin = total
       ? hist.reduce((acc, h) => acc + (Number(h.minutos) || 0), 0) / total
       : 0;
-    const rachas = calcularRachasHistorial(hist);
 
-    const tablaHtml = total
-      ? `<div class="table-wrap">
+    const histFiltrado = state.estHistFiltro
+      ? hist.filter((h) => h.asistencia === state.estHistFiltro)
+      : hist;
+    const totalFiltrado = histFiltrado.length;
+    const totalPaginas = Math.max(1, Math.ceil(totalFiltrado / state.estHistPorPagina));
+    state.estHistPagina = Math.min(Math.max(1, state.estHistPagina), totalPaginas);
+    const inicio = (state.estHistPagina - 1) * state.estHistPorPagina;
+    const fin = Math.min(totalFiltrado, inicio + state.estHistPorPagina);
+    const histPagina = histFiltrado.slice(inicio, fin);
+
+    let contenidoTablaHtml = "";
+    if (!total) {
+      contenidoTablaHtml = `<p class="empty-state">Este estudiante aún no tiene sesiones registradas en los reportes.</p>`;
+    } else if (!totalFiltrado) {
+      const msgVacio =
+        state.estHistFiltro === "F"
+          ? "Este estudiante no registra faltas."
+          : "No hay sesiones registradas para el filtro seleccionado.";
+      contenidoTablaHtml = `<p class="empty-state">${msgVacio}</p>`;
+    } else {
+      contenidoTablaHtml = `
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -1238,7 +1418,7 @@
               </tr>
             </thead>
             <tbody>
-              ${hist
+              ${histPagina
                 .map(
                   (h) => `
                 <tr>
@@ -1265,8 +1445,50 @@
                 .join("")}
             </tbody>
           </table>
-        </div>`
-      : `<p class="empty-state">Este estudiante aún no tiene sesiones registradas en los reportes.</p>`;
+        </div>
+        ${renderPaginacionHtml(
+          state.estHistPagina,
+          totalPaginas,
+          totalFiltrado,
+          inicio,
+          fin,
+          "est-hist",
+          false
+        )}
+      `;
+    }
+
+    const toolbarHistorialHtml = total
+      ? `
+        <div class="est-historial-toolbar">
+          <div class="pill-group" role="group" aria-label="Filtrar historial del estudiante">
+            <button type="button" class="pill-btn ${state.estHistFiltro === "" ? "is-active" : ""}" data-est-hist-estado="">
+              Todas (${total})
+            </button>
+            <button type="button" class="pill-btn ${state.estHistFiltro === "F" ? "is-active" : ""}" data-est-hist-estado="F">
+              Solo faltas (${faltas})
+            </button>
+            <button type="button" class="pill-btn ${state.estHistFiltro === "A" ? "is-active" : ""}" data-est-hist-estado="A">
+              Asistencias (${asistencias})
+            </button>
+            <button type="button" class="pill-btn ${state.estHistFiltro === "J" ? "is-active" : ""}" data-est-hist-estado="J">
+              Justificados (${justificados})
+            </button>
+          </div>
+          <label class="est-hist-size">
+            <span>Por página</span>
+            <select id="est-hist-por-pagina">
+              ${[10, 20, 50]
+                .map(
+                  (n) =>
+                    `<option value="${n}" ${state.estHistPorPagina === n ? "selected" : ""}>${n}</option>`
+                )
+                .join("")}
+            </select>
+          </label>
+        </div>
+      `
+      : "";
 
     cont.innerHTML = `
       <div class="card">
@@ -1276,8 +1498,8 @@
             <p class="muted mono-text">${escapeHtml(est.correo)}</p>
           </div>
           ${
-            rachas.actual >= 2 || faltas >= 3
-              ? `<span class="badge badge-casi">Alerta de faltas (${rachas.actual} actual · ${rachas.max} máx)</span>`
+            faltas >= 3
+              ? `<span class="badge badge-casi">Alerta: ${faltas} faltas</span>`
               : ""
           }
         </div>
@@ -1304,13 +1526,10 @@
             <div class="kpi-label">Permanencia prom.</div>
             <div class="kpi-value">${escapeHtml(fmtMinutos(promMin))}</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Racha faltas (act / máx)</div>
-            <div class="kpi-value">${rachas.actual} / ${rachas.max}</div>
-          </div>
         </div>
 
-        ${tablaHtml}
+        ${toolbarHistorialHtml}
+        ${contenidoTablaHtml}
       </div>
     `;
   }
@@ -1400,8 +1619,8 @@
       .map((val) => {
         const y = yPos(val).toFixed(1);
         return `
-          <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${val === 0 ? "" : "4 4"}"/>
-          <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="#64748b">${val}%</text>
+          <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--chart-grid)" stroke-dasharray="${val === 0 ? "" : "4 4"}"/>
+          <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="var(--chart-text)">${val}%</text>
         `;
       })
       .join("");
@@ -1411,7 +1630,7 @@
       .map((c, idx) => {
         if (idx % stepLabel !== 0 && idx !== n - 1) return "";
         const corta = c.data.fecha.slice(0, 5);
-        return `<text x="${c.x.toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(corta)}</text>`;
+        return `<text x="${c.x.toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="var(--chart-text)">${escapeHtml(corta)}</text>`;
       })
       .join("");
 
@@ -1422,7 +1641,7 @@
         return `
           <g class="chart-point-group" data-idx="${idx}">
             <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="11" fill="transparent" style="cursor:pointer"/>
-            <circle class="chart-dot" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="#1d4ed8" stroke="#ffffff" stroke-width="2">
+            <circle class="chart-dot" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="var(--chart-line)" stroke="var(--chart-dot-stroke)" stroke-width="2">
               <title>${escapeHtml(title)}</title>
             </circle>
           </g>
@@ -1434,13 +1653,13 @@
       <svg viewBox="0 0 ${W} ${H}" class="svg-chart" role="img" aria-label="Gráfico de tendencia diaria de asistencia">
         <defs>
           <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#2563eb" stop-opacity="0.24"/>
-            <stop offset="100%" stop-color="#2563eb" stop-opacity="0.02"/>
+            <stop offset="0%" stop-color="var(--chart-area-color)" stop-opacity="0.26"/>
+            <stop offset="100%" stop-color="var(--chart-area-color)" stop-opacity="0.02"/>
           </linearGradient>
         </defs>
         ${gridHtml}
         ${n > 1 ? `<polygon points="${areaPoints}" fill="url(#areaGrad)"/>` : ""}
-        ${n > 1 ? `<polyline fill="none" stroke="#1d4ed8" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${linePoints}"/>` : ""}
+        ${n > 1 ? `<polyline fill="none" stroke="var(--chart-line)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${linePoints}"/>` : ""}
         ${xLabelsHtml}
         ${puntosHtml}
       </svg>
@@ -1496,8 +1715,6 @@
       lista.sort((a, b) => b.faltas - a.faltas || a.porcentaje - b.porcentaje || normTexto(a.apellidos).localeCompare(normTexto(b.apellidos)));
     } else if (state.matrizOrden === "menor_pct") {
       lista.sort((a, b) => a.porcentaje - b.porcentaje || b.faltas - a.faltas || normTexto(a.apellidos).localeCompare(normTexto(b.apellidos)));
-    } else if (state.matrizOrden === "mayor_racha") {
-      lista.sort((a, b) => b.racha_faltas_max - a.racha_faltas_max || b.faltas - a.faltas || normTexto(a.apellidos).localeCompare(normTexto(b.apellidos)));
     }
 
     cont.innerHTML = `
@@ -1515,13 +1732,12 @@
               <th>J</th>
               <th>% Asist.</th>
               <th>Prom. permanencia</th>
-              <th>Racha (act / máx)</th>
             </tr>
           </thead>
           <tbody>
             ${lista
               .map((e, i) => {
-                const alerta = e.alerta_faltas
+                const alerta = Number(e.faltas) >= 3
                   ? `<span class="badge badge-casi">Alerta</span>`
                   : "";
                 return `
@@ -1532,16 +1748,15 @@
                     <td class="mono-text">${escapeHtml(e.correo)}</td>
                     <td class="num">${escapeHtml(e.dias_totales)}</td>
                     <td class="num"><span class="badge badge-a">${escapeHtml(e.asistencias)}</span></td>
-                    <td class="num"><span class="badge badge-f">${escapeHtml(e.faltas)}</span></td>
-                    <td class="num">${e.justificados ? `<span class="badge badge-j">${escapeHtml(e.justificados)}</span>` : "0"}</td>
-                    <td class="num"><strong>${escapeHtml(e.porcentaje)}%</strong></td>
-                    <td class="num">${escapeHtml(e.promedio_fmt)}</td>
                     <td class="num">
                       <div class="badges-inline">
-                        <span>${escapeHtml(e.racha_faltas_actual)} / ${escapeHtml(e.racha_faltas_max)}</span>
+                        <span class="badge badge-f">${escapeHtml(e.faltas)}</span>
                         ${alerta}
                       </div>
                     </td>
+                    <td class="num">${e.justificados ? `<span class="badge badge-j">${escapeHtml(e.justificados)}</span>` : "0"}</td>
+                    <td class="num"><strong>${escapeHtml(e.porcentaje)}%</strong></td>
+                    <td class="num">${escapeHtml(e.promedio_fmt)}</td>
                   </tr>
                 `;
               })
@@ -2068,15 +2283,62 @@
     });
 
     // Pestaña 3: Por estudiante
+    document.getElementById("btn-toggle-tema").addEventListener("click", () => {
+      aplicarTema(state.tema === "dark" ? "light" : "dark", true);
+    });
     document.getElementById("est-buscar").addEventListener(
       "input",
-      debounce(() => cargarEstudiantesSidebar(), 180)
+      debounce(() => {
+        state.estPagina = 1;
+        cargarEstudiantesSidebar();
+      }, 180)
     );
+    document.getElementById("est-solo-faltas").addEventListener("change", (e) => {
+      state.estSoloFaltas = e.target.checked;
+      state.estPagina = 1;
+      renderEstudiantesSidebar();
+    });
     document.getElementById("est-lista-resultados").addEventListener("click", (e) => {
       const btn = e.target.closest(".est-item-btn");
-      if (btn) {
-        const est = state.estudiantesLista[Number(btn.dataset.idx)];
-        if (est) seleccionarEstudiante(est.correo);
+      if (btn && btn.dataset.correo) {
+        seleccionarEstudiante(btn.dataset.correo);
+      }
+    });
+    document.getElementById("est-lista-paginacion").addEventListener("click", (e) => {
+      const btn = e.target.closest(".page-btn[data-page-scope='est-sidebar']");
+      if (btn && !btn.disabled) {
+        const page = Number(btn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.estPagina = page;
+          renderEstudiantesSidebar();
+        }
+      }
+    });
+    document.getElementById("est-detalle").addEventListener("click", (e) => {
+      const pill = e.target.closest(".pill-btn[data-est-hist-estado]");
+      if (pill) {
+        state.estHistFiltro = pill.dataset.estHistEstado;
+        state.estHistPagina = 1;
+        renderEstudianteDetalle();
+        return;
+      }
+      const pageBtn = e.target.closest(".page-btn[data-page-scope='est-hist']");
+      if (pageBtn && !pageBtn.disabled) {
+        const page = Number(pageBtn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.estHistPagina = page;
+          renderEstudianteDetalle();
+        }
+      }
+    });
+    document.getElementById("est-detalle").addEventListener("change", (e) => {
+      if (e.target.id === "est-hist-por-pagina") {
+        const val = Number(e.target.value);
+        if ([10, 20, 50].includes(val)) {
+          state.estHistPorPagina = val;
+          state.estHistPagina = 1;
+          renderEstudianteDetalle();
+        }
       }
     });
 
@@ -2166,6 +2428,7 @@
   // Inicialización
   // -------------------------------------------------------------------------
   document.addEventListener("DOMContentLoaded", async () => {
+    aplicarTema(obtenerTemaInicial(), false);
     registrarEventos();
     await cargarConfig();
     await cargarDescargas();
