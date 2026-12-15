@@ -16,6 +16,7 @@
     cola: [],
     subirResultados: [],
     dias: [],
+    diaMesSeleccionado: "",
     diaSeleccionado: "",
     diaReporteActual: null,
     diaTodosRegistros: [],
@@ -184,6 +185,70 @@
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso).trim());
     if (!m) return "";
     return `${m[3]}-${m[2]}-${m[1]}`;
+  }
+
+  const DIAS_SEMANA = [
+    "Domingo",
+    "Lunes",
+    "Martes",
+    "Miércoles",
+    "Jueves",
+    "Viernes",
+    "Sábado",
+  ];
+  const DIAS_SEMANA_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+  const MESES_NOMBRE = [
+    "Enero",
+    "Febrero",
+    "Marzo",
+    "Abril",
+    "Mayo",
+    "Junio",
+    "Julio",
+    "Agosto",
+    "Septiembre",
+    "Octubre",
+    "Noviembre",
+    "Diciembre",
+  ];
+
+  function parseFechaDmyLocal(dmy) {
+    const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(dmy || "").trim());
+    if (!m) return null;
+    const dia = Number(m[1]);
+    const mes = Number(m[2]);
+    const anio = Number(m[3]);
+    const d = new Date(anio, mes - 1, dia);
+    if (d.getFullYear() !== anio || d.getMonth() !== mes - 1 || d.getDate() !== dia) {
+      return null;
+    }
+    return d;
+  }
+
+  function diaSemanaDmy(dmy, diaServidor = null) {
+    if (diaServidor) return diaServidor;
+    const d = parseFechaDmyLocal(dmy);
+    return d ? DIAS_SEMANA[d.getDay()] : "";
+  }
+
+  function diaCortoDmy(dmy, diaCortoServidor = null) {
+    if (diaCortoServidor) return diaCortoServidor;
+    const d = parseFechaDmyLocal(dmy);
+    return d ? DIAS_SEMANA_CORTOS[d.getDay()] : "";
+  }
+
+  function fmtFechaConDia(dmy, diaServidor = null) {
+    if (!dmy) return "";
+    const dia = diaSemanaDmy(dmy, diaServidor);
+    return dia ? `${dmy} (${dia})` : String(dmy);
+  }
+
+  function fmtMesClave(mesClave) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(mesClave || "").trim());
+    if (!m) return String(mesClave || "");
+    const mesIdx = Number(m[2]) - 1;
+    const nombre = MESES_NOMBRE[mesIdx] || m[2];
+    return `${nombre} ${m[1]}`;
   }
 
   function dmyToIso(dmy) {
@@ -491,7 +556,7 @@
     cont.innerHTML = state.descargas
       .map((item, idx) => {
         const fechaBadge = item.fecha_detectada
-          ? `<span class="badge badge-primary">${escapeHtml(item.fecha_detectada)}</span>`
+          ? `<span class="badge badge-primary">${escapeHtml(fmtFechaConDia(item.fecha_detectada, item.dia_semana_detectado))}</span>`
           : `<span class="badge badge-casi">Sin fecha detectada</span>`;
         const estadoBadge = item.ya_procesado
           ? `<span class="badge badge-neutral">Ya procesado</span>`
@@ -543,7 +608,7 @@
     if (item.ya_procesado) {
       const ok = await pedirConfirmacion({
         titulo: "Informe ya procesado",
-        mensajeHtml: `<p>El informe para la fecha <strong>${escapeHtml(item.fecha_detectada)}</strong> (${escapeHtml(item.nombre)}) ya fue procesado.</p><p>¿Deseas sobrescribir el archivo <code>raw/</code> y regenerar el reporte?</p>`,
+        mensajeHtml: `<p>El informe para la fecha <strong>${escapeHtml(fmtFechaConDia(item.fecha_detectada, item.dia_semana_detectado))}</strong> (${escapeHtml(item.nombre)}) ya fue procesado.</p><p>¿Deseas sobrescribir el archivo <code>raw/</code> y regenerar el reporte?</p>`,
         textoBoton: "Sobrescribir y procesar",
       });
       if (!ok) return;
@@ -610,7 +675,7 @@
         const tieneFecha = Boolean(item.fechaIso);
         const dmy = tieneFecha ? isoToDmy(item.fechaIso) : "";
         const badgeFecha = tieneFecha
-          ? `<span class="badge badge-primary">${escapeHtml(dmy)}</span>`
+          ? `<span class="badge badge-primary">${escapeHtml(fmtFechaConDia(dmy))}</span>`
           : `<span class="badge badge-casi">Sin fecha — elige una</span>`;
         return `
           <div class="cola-item ${tieneFecha ? "" : "needs-date"}">
@@ -681,7 +746,7 @@
             ]
               .filter(Boolean)
               .join(" y ");
-            return `<li><strong>${escapeHtml(c.fecha)}</strong> — ${escapeHtml(c.nombre)} ${detalle ? `(ya existe en ${escapeHtml(detalle)})` : ""}</li>`;
+            return `<li><strong>${escapeHtml(fmtFechaConDia(c.fecha, c.dia_semana))}</strong> — ${escapeHtml(c.nombre)} ${detalle ? `(ya existe en ${escapeHtml(detalle)})` : ""}</li>`;
           })
           .join("");
         const confirmar = await pedirConfirmacion({
@@ -924,12 +989,16 @@
         }
 
         const sum = res.resumen || {};
+        const minimoFmt = res.minimo_considerado_fmt || `${sum.minimo_fmt || fmtMinutos(sum.minimo || 155)} (${sum.minimo || 155} min)`;
         return `
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>Resultado: ${escapeHtml(res.fecha)} <span class="muted">(${escapeHtml(res.archivo)})</span></h2>
-                <p class="muted">Origen: ${escapeHtml(res.nombre)} · Mínimo aplicado: ${escapeHtml(sum.minimo_fmt || fmtMinutos(sum.minimo || 155))}</p>
+                <h2>Resultado: ${escapeHtml(fmtFechaConDia(res.fecha, res.dia_semana))} <span class="muted">(${escapeHtml(res.archivo)})</span></h2>
+                <div class="reporte-meta-row">
+                  <span class="muted">Origen: ${escapeHtml(res.nombre)}</span>
+                  <span class="reporte-minimo-pill">Tiempo mínimo considerado: <strong>${escapeHtml(minimoFmt)}</strong></span>
+                </div>
               </div>
               <div class="toolbar-buttons">
                 <button type="button" class="btn btn-primary btn-sm btn-subir-abrir-reporte" data-fecha="${escapeHtml(res.fecha)}">
@@ -994,16 +1063,89 @@
     return total;
   }
 
+  function mesClaveDeDia(dia) {
+    if (dia && dia.mes_clave) return dia.mes_clave;
+    const dmy = dia ? dia.fecha : "";
+    const m = /^\d{2}-(\d{2})-(\d{4})$/.exec(String(dmy || ""));
+    return m ? `${m[2]}-${m[1]}` : "";
+  }
+
+  function poblarSelectoresDia() {
+    const mesSel = document.getElementById("dia-mes-selector");
+    const diaSel = document.getElementById("dia-selector");
+    const irInput = document.getElementById("dia-ir-fecha");
+    const btnAnt = document.getElementById("btn-dia-anterior");
+    const btnSig = document.getElementById("btn-dia-siguiente");
+
+    if (!state.dias.length) {
+      mesSel.innerHTML = `<option value="">Sin meses</option>`;
+      mesSel.disabled = true;
+      diaSel.innerHTML = `<option value="">Sin reportes disponibles</option>`;
+      diaSel.disabled = true;
+      if (irInput) {
+        irInput.value = "";
+        irInput.disabled = true;
+      }
+      if (btnAnt) btnAnt.disabled = true;
+      if (btnSig) btnSig.disabled = true;
+      return;
+    }
+
+    mesSel.disabled = false;
+    diaSel.disabled = false;
+    if (irInput) irInput.disabled = false;
+
+    const diaObjActual =
+      state.dias.find((d) => d.fecha === state.diaSeleccionado) ||
+      state.dias[state.dias.length - 1];
+    state.diaSeleccionado = diaObjActual.fecha;
+    state.diaMesSeleccionado = mesClaveDeDia(diaObjActual);
+
+    // Agrupar meses manteniendo orden más reciente primero
+    const mesesMap = new Map();
+    for (let i = state.dias.length - 1; i >= 0; i--) {
+      const d = state.dias[i];
+      const mk = mesClaveDeDia(d);
+      if (!mesesMap.has(mk)) mesesMap.set(mk, []);
+      mesesMap.get(mk).push(d);
+    }
+
+    mesSel.innerHTML = Array.from(mesesMap.entries())
+      .map(([mk, lista]) => {
+        const label = `${fmtMesClave(mk)} (${lista.length} ${lista.length === 1 ? "día" : "días"})`;
+        return `<option value="${escapeHtml(mk)}">${escapeHtml(label)}</option>`;
+      })
+      .join("");
+    mesSel.value = state.diaMesSeleccionado;
+
+    const diasDelMes = mesesMap.get(state.diaMesSeleccionado) || [];
+    diaSel.innerHTML = diasDelMes
+      .map((d) => {
+        const etiqueta = `${fmtFechaConDia(d.fecha, d.dia_semana)} — ${d.porcentaje}% (${d.asistencias}/${d.total} A)`;
+        return `<option value="${escapeHtml(d.fecha)}">${escapeHtml(etiqueta)}</option>`;
+      })
+      .join("");
+    diaSel.value = state.diaSeleccionado;
+
+    if (irInput) {
+      irInput.value = diaObjActual.fecha_iso || dmyToIso(diaObjActual.fecha);
+    }
+
+    const idxGlobal = state.dias.findIndex((d) => d.fecha === state.diaSeleccionado);
+    if (btnAnt) btnAnt.disabled = idxGlobal <= 0;
+    if (btnSig) btnSig.disabled = idxGlobal < 0 || idxGlobal >= state.dias.length - 1;
+  }
+
   async function cargarDiasYReporte() {
-    const selector = document.getElementById("dia-selector");
     try {
       const data = await apiJson("/api/dias");
       state.dias = data.dias || [];
       if (!state.dias.length) {
-        selector.innerHTML = `<option value="">Sin reportes disponibles</option>`;
         state.diaSeleccionado = "";
+        state.diaMesSeleccionado = "";
         state.diaReporteActual = null;
         state.diaTodosRegistros = [];
+        poblarSelectoresDia();
         actualizarControlesDia();
         document.getElementById("dia-contenido").innerHTML = `
           <div class="card">
@@ -1018,16 +1160,7 @@
         state.diaSeleccionado = state.dias[state.dias.length - 1].fecha;
       }
 
-      // Mostrar más recientes primero en el selector
-      const ordenados = [...state.dias].reverse();
-      selector.innerHTML = ordenados
-        .map(
-          (d) =>
-            `<option value="${escapeHtml(d.fecha)}">${escapeHtml(d.fecha)} — ${escapeHtml(d.porcentaje)}% (${escapeHtml(d.asistencias)}/${escapeHtml(d.total)} A)</option>`
-        )
-        .join("");
-      selector.value = state.diaSeleccionado;
-
+      poblarSelectoresDia();
       await cargarReporteDia({ recargarTodos: true });
     } catch (err) {
       showToast(`Error al cargar días: ${err.message}`, "error");
@@ -1098,12 +1231,18 @@
       { id: "CASI", label: `Casi llegó (${sum.casi_llego ?? 0})` },
     ];
 
+    const minimoFmt = rep.minimo_considerado_fmt || sum.minimo_considerado_fmt || `${fmtMinutos(state.config.minimo_defecto ?? 155)} (${state.config.minimo_defecto ?? 155} min)`;
+    const minimoNota = rep.minimo_estimado ? " (referencia por defecto)" : "";
+
     cont.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Reporte del ${escapeHtml(rep.fecha)}</h2>
-            <p class="muted">Archivo: <code>${escapeHtml(rep.archivo_reporte)}</code>${rep.archivo_raw ? ` · Raw: <code>${escapeHtml(rep.archivo_raw)}</code>` : " · Sin raw asociado"}</p>
+            <h2>Reporte del ${escapeHtml(fmtFechaConDia(rep.fecha, rep.dia_semana))}</h2>
+            <div class="reporte-meta-row">
+              <span class="muted">Archivo: <code>${escapeHtml(rep.archivo_reporte)}</code>${rep.archivo_raw ? ` · Raw: <code>${escapeHtml(rep.archivo_raw)}</code>` : " · Sin raw asociado"}</span>
+              <span class="reporte-minimo-pill">Tiempo mínimo considerado: <strong>${escapeHtml(minimoFmt)}</strong>${escapeHtml(minimoNota)}</span>
+            </div>
           </div>
           <span class="badge badge-neutral" id="dia-contador-filtrados">Mostrando ${escapeHtml(sum.filtrados ?? 0)} de ${escapeHtml(sum.total ?? 0)}</span>
         </div>
@@ -1422,7 +1561,7 @@
                 .map(
                   (h) => `
                 <tr>
-                  <td class="num"><strong>${escapeHtml(h.fecha)}</strong></td>
+                  <td class="num"><strong>${escapeHtml(fmtFechaConDia(h.fecha, h.dia_semana))}</strong></td>
                   <td class="num">${escapeHtml(h.permanencia)}</td>
                   <td>${badgeEstadoHtml(h.asistencia)}</td>
                   <td>${escapeHtml(h.observaciones || "")}</td>
@@ -1569,7 +1708,7 @@
 
       const rangoInfo = document.getElementById("matriz-rango-info");
       if (estData.dias_analizados > 0) {
-        rangoInfo.textContent = `${estData.dias_analizados} sesión(es) analizada(s) · Del ${estData.desde} al ${estData.hasta}`;
+        rangoInfo.textContent = `${estData.dias_analizados} sesión(es) analizada(s) · Del ${fmtFechaConDia(estData.desde)} al ${fmtFechaConDia(estData.hasta)}`;
       } else {
         rangoInfo.textContent = "Sin sesiones registradas en el rango seleccionado.";
       }
@@ -1637,7 +1776,8 @@
     const puntosHtml = coords
       .map((c, idx) => {
         const d = c.data;
-        const title = `${d.fecha}: ${d.porcentaje}% (${d.asistencias} A, ${d.faltas} F, ${d.justificados} J de ${d.total})`;
+        const fechaDia = fmtFechaConDia(d.fecha, d.dia_semana);
+        const title = `${fechaDia}: ${d.porcentaje}% (${d.asistencias} A, ${d.faltas} F, ${d.justificados} J de ${d.total})`;
         return `
           <g class="chart-point-group" data-idx="${idx}">
             <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="11" fill="transparent" style="cursor:pointer"/>
@@ -1674,7 +1814,7 @@
         const svgRect = cont.getBoundingClientRect();
         const gRect = g.getBoundingClientRect();
         tooltip.innerHTML = `
-          <div><strong>${escapeHtml(d.fecha)}</strong> — ${escapeHtml(d.porcentaje)}%</div>
+          <div><strong>${escapeHtml(fmtFechaConDia(d.fecha, d.dia_semana))}</strong> — ${escapeHtml(d.porcentaje)}%</div>
           <div>${escapeHtml(d.asistencias)} A · ${escapeHtml(d.faltas)} F · ${escapeHtml(d.justificados)} J (Total ${escapeHtml(d.total)})</div>
         `;
         tooltip.classList.remove("is-hidden");
@@ -1793,10 +1933,11 @@
               <th>A / F / J</th>
               <th>%</th>
               ${fechas
-                .map(
-                  (f) =>
-                    `<th class="num" title="${escapeHtml(f)}">${escapeHtml(f.slice(0, 5))}</th>`
-                )
+                .map((f) => {
+                  const corto = diaCortoDmy(f);
+                  const completo = fmtFechaConDia(f);
+                  return `<th class="num" title="${escapeHtml(completo)}"><div class="matriz-th-dia"><span>${escapeHtml(f.slice(0, 5))}</span><span class="matriz-th-dow">${escapeHtml(corto)}</span></div></th>`;
+                })
                 .join("")}
             </tr>
           </thead>
@@ -1819,7 +1960,7 @@
                     }
                     const est = String(celda.asistencia || "").toUpperCase();
                     const cls = est === "A" ? "cell-a" : est === "F" ? "cell-f" : "cell-j";
-                    const tip = `${f} · ${celda.permanencia}${celda.observaciones ? ` · ${celda.observaciones}` : ""}`;
+                    const tip = `${fmtFechaConDia(f)} · ${celda.permanencia}${celda.observaciones ? ` · ${celda.observaciones}` : ""}`;
                     return `
                       <td class="matriz-cell-wrap">
                         <button type="button"
@@ -2021,7 +2162,7 @@
     document.getElementById("justificar-info").innerHTML = `
       <div><strong>${escapeHtml(dataset.apellidos)}, ${escapeHtml(dataset.nombres)}</strong></div>
       <div class="muted mono-text">${escapeHtml(dataset.correo)}</div>
-      <div class="muted">Fecha: <strong>${escapeHtml(dataset.fecha)}</strong> · Permanencia: ${escapeHtml(dataset.perm || "—")}</div>
+      <div class="muted">Fecha: <strong>${escapeHtml(fmtFechaConDia(dataset.fecha))}</strong> · Permanencia: ${escapeHtml(dataset.perm || "—")}</div>
     `;
 
     const estActual = (dataset.estado || "F").toUpperCase();
@@ -2237,9 +2378,50 @@
     });
 
     // Pestaña 2: Por día
+    document.getElementById("dia-mes-selector").addEventListener("change", (e) => {
+      const mesClave = e.target.value;
+      const diasMes = state.dias.filter((d) => mesClaveDeDia(d) === mesClave);
+      if (diasMes.length) {
+        state.diaMesSeleccionado = mesClave;
+        state.diaSeleccionado = diasMes[diasMes.length - 1].fecha;
+        poblarSelectoresDia();
+        cargarReporteDia({ recargarTodos: true });
+      }
+    });
     document.getElementById("dia-selector").addEventListener("change", (e) => {
       state.diaSeleccionado = e.target.value;
+      poblarSelectoresDia();
       cargarReporteDia({ recargarTodos: true });
+    });
+    document.getElementById("btn-dia-anterior").addEventListener("click", () => {
+      const idx = state.dias.findIndex((d) => d.fecha === state.diaSeleccionado);
+      if (idx > 0) {
+        state.diaSeleccionado = state.dias[idx - 1].fecha;
+        poblarSelectoresDia();
+        cargarReporteDia({ recargarTodos: true });
+      }
+    });
+    document.getElementById("btn-dia-siguiente").addEventListener("click", () => {
+      const idx = state.dias.findIndex((d) => d.fecha === state.diaSeleccionado);
+      if (idx >= 0 && idx < state.dias.length - 1) {
+        state.diaSeleccionado = state.dias[idx + 1].fecha;
+        poblarSelectoresDia();
+        cargarReporteDia({ recargarTodos: true });
+      }
+    });
+    document.getElementById("dia-ir-fecha").addEventListener("change", (e) => {
+      const iso = e.target.value;
+      if (!iso) return;
+      const dmy = isoToDmy(iso);
+      const encontrado = state.dias.find((d) => d.fecha === dmy);
+      if (encontrado) {
+        state.diaSeleccionado = encontrado.fecha;
+        poblarSelectoresDia();
+        cargarReporteDia({ recargarTodos: true });
+      } else {
+        showToast(`No hay reporte registrado para el ${fmtFechaConDia(dmy)}.`, "warning");
+        e.target.value = dmyToIso(state.diaSeleccionado);
+      }
     });
     document.getElementById("btn-dia-abrir-reporte").addEventListener("click", () => {
       if (state.diaSeleccionado) abrirEnSistema("reporte", state.diaSeleccionado);

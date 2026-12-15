@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Control de Asistencia CEPRUNSA — Google Meet</title>
+  <title>Control de Asistencia — Google Meet</title>
   <script>
     (function () {
       try {
@@ -31,7 +31,7 @@
           </svg>
         </span>
         <div>
-          <h1 class="brand-title">Control de Asistencia CEPRUNSA — Google Meet</h1>
+          <h1 class="brand-title">Control de Asistencia — Google Meet</h1>
           <p class="brand-subtitle" id="topbar-estado-lista">Cargando configuración...</p>
         </div>
       </div>
@@ -198,11 +198,27 @@
     <section class="tab-panel" id="panel-dia" role="tabpanel" aria-labelledby="tab-btn-dia">
       <div class="card">
         <div class="toolbar-wrap">
-          <div class="field-group grow-sm">
-            <label for="dia-selector">Fecha del reporte</label>
-            <select id="dia-selector">
-              <option value="">Cargando días...</option>
-            </select>
+          <div class="dia-picker-grid">
+            <div class="field-group dia-mes-field">
+              <label for="dia-mes-selector">Mes</label>
+              <select id="dia-mes-selector">
+                <option value="">Cargando...</option>
+              </select>
+            </div>
+            <div class="field-group dia-fecha-field">
+              <label for="dia-selector">Fecha del reporte</label>
+              <div class="dia-nav-group">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-anterior" title="Día registrado anterior" aria-label="Día registrado anterior" disabled>&lsaquo;</button>
+                <select id="dia-selector">
+                  <option value="">Cargando días...</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-siguiente" title="Día registrado siguiente" aria-label="Día registrado siguiente" disabled>&rsaquo;</button>
+              </div>
+            </div>
+            <div class="field-group dia-ir-field">
+              <label for="dia-ir-fecha">Ir a fecha</label>
+              <input type="date" id="dia-ir-fecha" title="Saltar directamente a una fecha del calendario">
+            </div>
           </div>
           <div class="toolbar-buttons">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-abrir-reporte" disabled>
@@ -474,7 +490,7 @@
         <h3 id="apagado-titulo">Servidor detenido</h3>
       </div>
       <div class="modal-body">
-        <p>El servidor local de Control de Asistencia CEPRUNSA se ha apagado correctamente.</p>
+        <p>El servidor local de Control de Asistencia se ha apagado correctamente.</p>
         <p class="muted">Ya puedes cerrar esta pestaña del navegador.</p>
       </div>
     </div>

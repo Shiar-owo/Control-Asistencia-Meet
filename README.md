@@ -1,6 +1,6 @@
-# Control de asistencia con Google Meet (CEPRUNSA)
+# Control de Asistencia — Google Meet
 
-Aplicación web local y herramienta CLI en Python para evaluar la asistencia a reuniones de Google Meet a partir de una lista base de participantes (`lista.csv`) y los informes diarios de asistencia de Meet.
+Aplicación web local y herramienta CLI en Python para evaluar, consultar y gestionar la asistencia a reuniones de Google Meet a partir de una lista base de participantes (`lista.csv`) y los informes diarios de asistencia de Meet.
 
 ## Requisitos
 
@@ -79,10 +79,12 @@ Desde la barra superior de la interfaz también puedes abrir directamente la car
    - **Tiempo mínimo configurable**: selector de **Horas** y **Minutos** (por defecto `2 h 35 min` = `155` min), con botón para restaurar el valor predeterminado.
    - **Escaneo automático de Descargas**: detecta los CSV recientes compatibles con Meet o con fecha en el nombre dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada.
    - **Subida manual y por lotes**: arrastra o selecciona uno o varios CSV a la vez, incluidos los nombres originales descargados desde Google Meet (por ejemplo, `"Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"`).
-   - **Detección de fecha y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
+   - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
+   - **Modo oscuro**: botón en la barra superior para alternar entre tema claro y oscuro con persistencia local.
 
 2. **Por día**
-   - Consulta cualquier día con reporte guardado (incluidos reportes históricos `DD-MM-YY.csv`, ignorando archivos temporales `.~lock.*` y `consolidado_*.csv`).
+   - Selector agrupado por **Mes**, selector de **Fecha del reporte** (con el día de la semana junto a cada fecha), navegación rápida día anterior/siguiente y salto directo por calendario (`Ir a fecha`), preparado para crecer sin alargar la lista.
+   - Muestra explícitamente el **`Tiempo mínimo considerado:`** en cada reporte (leyéndolo del propio CSV o desde reportes históricos compatibles).
    - **Casos límite (*Casi llegó*)**: identifica y filtra a quienes quedaron cerca del mínimo configurado (por defecto dentro de los 10 minutos previos).
    - **Auditoría de correos fuera de `lista.csv`**: lista los correos presentes en el informe de Meet que no figuran en `lista.csv`, marcando posibles monitores y sugiriendo coincidencias por nombre/apellido entre los ausentes.
    - **Edición puntual y justificaciones**: permite cambiar el estado de cualquier estudiante a **`A`**, **`F`** o **`J`** (Justificado) y añadir observaciones (con botones rápidos como *Justificación médica*, *Problema de conexión* o *Permiso autorizado*).
@@ -90,12 +92,12 @@ Desde la barra superior de la interfaz también puedes abrir directamente la car
    - **Apertura directa y portapapeles**: abre el reporte o el archivo `raw` directamente en LibreOffice / la aplicación del sistema (`xdg-open` en Linux, `open` en macOS, `os.startfile` en Windows) sin descargar copias duplicadas, y ofrece botones para copiar al portapapeles la **columna `A`/`F`** o la **lista de ausentes**.
 
 3. **Por estudiante**
-   - Buscador por apellidos, nombres o correo para revisar la ficha individual, sus estadísticas acumuladas, alertas de racha/faltas, historial cronológico día por día y acceso directo para editar/justificar un registro.
+   - Buscador por apellidos, nombres o correo con filtro **Solo con faltas** y paginación en la lista de estudiantes.
+   - Ficha individual con estadísticas acumuladas e historial cronológico día por día (con día de la semana, filtro **Solo faltas** / `A` / `J`, paginación configurable y acceso directo para editar/justificar).
 
 4. **Resumen y Matriz**
    - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.
-   - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas, menor porcentaje o mayor racha).
-   - **Alertas de faltas**: destaca automáticamente a estudiantes con 2 o más faltas consecutivas actuales o con 3 o más faltas acumuladas en el rango consultado.
+   - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas o menor porcentaje).
    - **Consolidado en LibreOffice**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema.
 
 5. **Lista base**
@@ -146,6 +148,7 @@ Nombre,Apellido,Correo electrónico,Duración
 **`reportes/DD-MM-YYYY.csv`** (ejemplo de salida):
 
 ```csv
+Tiempo mínimo considerado:,2 h 35 min (155 min)
 Apellido,Nombre,Dirección de correo electrónico,Permanencia,Asistencia,Observaciones
 Pedro,Álvarez Soto,pedro@correo.com,0 h 00 min,F,No aparece en la lista de Meet
 Marta,Díaz Ñaupa,marta@correo.com,2 h 34 min,F,"Estuvo 2 h 34 min, menos de 2 h 35 min"

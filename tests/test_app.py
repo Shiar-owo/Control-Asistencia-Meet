@@ -337,6 +337,9 @@ class TestAppIntegracion(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(reproc["fecha"], "08-12-2026")
+        self.assertEqual(reproc["dia_semana"], "Martes")
+        self.assertEqual(reproc["minimo_considerado"], 120)
+        self.assertEqual(reproc["minimo_considerado_fmt"], "2 h 00 min (120 min)")
         self.assertEqual(reproc["resumen"]["asistencias"], 2)
         self.assertEqual(reproc["resumen"]["minimo"], 120)
 
@@ -367,11 +370,17 @@ class TestAppIntegracion(unittest.TestCase):
         status, _, dias_res = self._request_json("GET", "/api/dias")
         self.assertEqual(status, 200)
         self.assertEqual([d["fecha"] for d in dias_res["dias"]], ["08-12-2026", "09-12-2026"])
+        self.assertEqual([d["dia_semana"] for d in dias_res["dias"]], ["Martes", "Miércoles"])
+        self.assertEqual([d["mes_clave"] for d in dias_res["dias"]], ["2026-12", "2026-12"])
         self.assertTrue(all(d["tiene_raw"] for d in dias_res["dias"]))
 
-        # GET /api/reporte filtro estado=CASI
+        # GET /api/reporte filtro estado=CASI y metadatos
         status, _, rep_casi = self._request_json("GET", "/api/reporte?fecha=08-12-2026&estado=CASI")
         self.assertEqual(status, 200)
+        self.assertEqual(rep_casi["dia_semana"], "Martes")
+        self.assertEqual(rep_casi["minimo_considerado"], 155)
+        self.assertEqual(rep_casi["minimo_considerado_fmt"], "2 h 35 min (155 min)")
+        self.assertFalse(rep_casi["minimo_estimado"])
         self.assertEqual(len(rep_casi["registros"]), 1)
         self.assertEqual(rep_casi["registros"][0]["correo"], "mbenitez@ejemplo.test")
 

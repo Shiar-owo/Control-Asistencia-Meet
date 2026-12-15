@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Servidor HTTP local para la aplicación web de control de asistencia CEPRUNSA.
+Servidor HTTP local para la aplicación web de control de asistencia de reuniones de Google Meet.
 
 Expone los archivos estáticos de `web/` y una API JSON sobre `asistencia.py`
 utilizando únicamente la biblioteca estándar de Python.
@@ -484,6 +484,7 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
                     "ok": False,
                     "conflicto": True,
                     "fecha": res["fecha"],
+                    "dia_semana": res["dia_semana"],
                     "archivo": res["archivo"],
                     "raw_existe": res["raw_existe"],
                     "reporte_existe": res["reporte_existe"],
@@ -494,7 +495,11 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
                     "ok": True,
                     "conflicto": False,
                     "fecha": res["fecha"],
+                    "dia_semana": res["dia_semana"],
                     "archivo": res["archivo"],
+                    "minimo_considerado": res["minimo_considerado"],
+                    "minimo_considerado_fmt": res["minimo_considerado_fmt"],
+                    "minimo_estimado": res["minimo_estimado"],
                     "resumen": res["resumen"],
                     "registros": res["registros"],
                     "fuera_de_lista": res["fuera_de_lista"],
@@ -692,7 +697,7 @@ def crear_servidor(host="127.0.0.1", puerto=8000, base_dir=".", downloads_dir=No
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Servidor web local para control de asistencia CEPRUNSA.")
+    parser = argparse.ArgumentParser(description="Servidor web local para control de asistencia en Google Meet.")
     parser.add_argument("--host", default="127.0.0.1", help="Dirección local de escucha (por defecto 127.0.0.1)")
     parser.add_argument("--puerto", type=int, default=8000, help="Puerto HTTP (por defecto 8000)")
     parser.add_argument("--no-browser", action="store_true", help="No abrir automáticamente el navegador")
@@ -708,7 +713,7 @@ def main(argv=None):
     )
     puerto_real = servidor.server_address[1]
     url = f"http://{args.host}:{puerto_real}"
-    print(f"Control de Asistencia CEPRUNSA disponible en {url} (Ctrl+C para detener)")
+    print(f"Control de Asistencia — Google Meet disponible en {url} (Ctrl+C para detener)")
 
     if not args.no_browser:
         temporizador = threading.Timer(0.3, lambda: webbrowser.open(url))

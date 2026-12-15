@@ -151,14 +151,21 @@ class TestIngestaYEvaluacion(BaseWorkspaceTest):
         self.assertFalse(por_correo["atorres@ejemplo.test"]["casi_llego"])
         self.assertEqual(por_correo["atorres@ejemplo.test"]["observaciones"], "No aparece en la lista de Meet")
 
-        # Verificar columnas y ordenamiento en reportes/08-12-2026.csv
+        # Verificar metadato de tiempo mínimo, columnas y ordenamiento en reportes/08-12-2026.csv
         filas_rep = _leer_csv(rep_esperado)
         self.assertEqual(
             filas_rep[0],
+            ["Tiempo mínimo considerado:", "2 h 35 min (155 min)"],
+        )
+        self.assertEqual(
+            filas_rep[1],
             ["Apellido", "Nombre", "Dirección de correo electrónico", "Permanencia", "Asistencia", "Observaciones"],
         )
         # Ordenado por columna "Nombre" (apellidos): Pérez, Quispe, Ramírez, Torres
-        self.assertEqual([f[1] for f in filas_rep[1:]], ["Pérez Gómez", "Quispe Mamani", "Ramírez Díaz", "Torres Vega"])
+        self.assertEqual([f[1] for f in filas_rep[2:]], ["Pérez Gómez", "Quispe Mamani", "Ramírez Díaz", "Torres Vega"])
+        self.assertEqual(res["dia_semana"], "Martes")
+        self.assertEqual(res["minimo_considerado"], 155)
+        self.assertEqual(res["minimo_considerado_fmt"], "2 h 35 min (155 min)")
 
     def test_ingestar_umbral_personalizado_conflicto_sobrescribir_y_no_date(self):
         enc_meet = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
@@ -600,10 +607,53 @@ class TestDescargasYCLI(BaseWorkspaceTest):
         salida = os.path.join(self.base_dir, "reportes", "14-12-2026.csv")
         self.assertTrue(os.path.isfile(salida))
         filas = _leer_csv(salida)
-        self.assertEqual(len(filas), 5)  # encabezado + 4 participantes
-        estados = {f[2]: f[4] for f in filas[1:]}
+        self.assertEqual(len(filas), 6)  # metadato tiempo mínimo + encabezado + 4 participantes
+        self.assertEqual(filas[0], ["Tiempo mínimo considerado:", "2 h 35 min (155 min)"])
+        estados = {f[2]: f[4] for f in filas[2:]}
         self.assertEqual(estados["jperez@ejemplo.test"], "A")
         self.assertEqual(estados["lquispe@ejemplo.test"], "F")
+
+    def test_dias_semana_calendario_y_minimo_considerado_en_reportes(self):
+        import datetime
+
+        self.assertEqual(asistencia.nombre_dia_semana(datetime.date(2026, 12, 1)), "Martes")
+        self.assertEqual(asistencia.nombre_dia_semana(datetime.date(2026, 12, 6)), "Domingo")
+        self.assertEqual(asistencia.nombre_dia_semana(datetime.date(2026, 12, 7)), "Lunes")
+        self.assertEqual(asistencia.nombre_dia_semana(datetime.date(2026, 12, 8)), "Martes")
+        self.assertEqual(asistencia.nombre_dia_semana(datetime.date(2026, 12, 14)), "Lunes")
+
+        # Reporte con mínimo personalizado = 120 min y verificación tras actualizar_registro()
+        contenido = _bytes_csv(
+            ["Nombre", "Apellido", "Correo electrónico", "Duración"],
+            [["José", "Pérez", "jperez@ejemplo.test", "2 h 05 min"]],
+        )
+        asistencia.ingestar_informe(
+            "meet_09-12-2026.csv",
+            contenido,
+            minimo=120,
+            base_dir=self.base_dir,
+        )
+        rep = asistencia.obtener_reporte("09-12-2026", base_dir=self.base_dir)
+        self.assertEqual(rep["dia_semana"], "Miércoles")
+        self.assertEqual(rep["minimo_considerado"], 120)
+        self.assertEqual(rep["minimo_considerado_fmt"], "2 h 00 min (120 min)")
+        self.assertFalse(rep["minimo_estimado"])
+
+        asistencia.actualizar_registro("09-12-2026", "lquispe@ejemplo.test", "J", "Justificado", base_dir=self.base_dir)
+        rep_post = asistencia.obtener_reporte("09-12-2026", base_dir=self.base_dir)
+        self.assertEqual(rep_post["minimo_considerado"], 120)
+        self.assertFalse(rep_post["minimo_estimado"])
+
+        # Reporte histórico sin fila de metadatos infiere mínimo desde Observaciones
+        _escribir_csv(
+            os.path.join(self.base_dir, "reportes", "02-12-2026.csv"),
+            ["Apellido", "Nombre", "Correo", "Permanencia", "Asistencia", "Observaciones"],
+            [["José", "Pérez", "jperez@ejemplo.test", "2 h 20 min", "F", "Estuvo 2 h 20 min, menos de 2 h 30 min"]],
+        )
+        rep_hist = asistencia.obtener_reporte("02-12-2026", base_dir=self.base_dir)
+        self.assertEqual(rep_hist["dia_semana"], "Miércoles")
+        self.assertEqual(rep_hist["minimo_considerado"], 150)
+        self.assertTrue(rep_hist["minimo_estimado"])
 
 
 if __name__ == "__main__":
