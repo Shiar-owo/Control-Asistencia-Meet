@@ -1,0 +1,649 @@
+"""Pruebas de integración HTTP end-to-end para app.py."""
+
+import base64
+import csv
+import io
+import json
+import os
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import app
+import asistencia
+
+
+def _escribir_csv(ruta, encabezados, filas, delimitador=","):
+    os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
+    with open(ruta, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f, delimiter=delimitador)
+        writer.writerow(encabezados)
+        writer.writerows(filas)
+
+
+def _bytes_csv(encabezados, filas, delimitador=","):
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=delimitador)
+    writer.writerow(encabezados)
+    writer.writerows(filas)
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def _b64_csv(encabezados, filas, delimitador=",", con_data_url=False):
+    crudo = base64.b64encode(_bytes_csv(encabezados, filas, delimitador=delimitador)).decode("ascii")
+    if con_data_url:
+        return f"data:text/csv;base64,{crudo}"
+    return crudo
+
+
+def _leer_csv(ruta):
+    with open(ruta, newline="", encoding="utf-8-sig") as f:
+        return list(csv.reader(f))
+
+
+class TestAppIntegracion(unittest.TestCase):
+    """Pruebas de integración sobre el servidor HTTP real de app.py."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._dl_tmp = tempfile.TemporaryDirectory()
+        self.base_dir = self._tmp.name
+        self.downloads_dir = self._dl_tmp.name
+
+        # Nota: en lista.csv la columna "Nombre" almacena apellidos y "Apellido" almacena nombres.
+        self.enc_lista = ["Apellido", "Nombre", "Dirección de correo electrónico"]
+        self.participantes = [
+            ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test"],
+            ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test"],
+            ["Camila", "Castillo Paredes", "ccastillo@ejemplo.test"],
+            ["Diego", "Domínguez Flores", "ddominguez@ejemplo.test"],
+        ]
+        _escribir_csv(
+            os.path.join(self.base_dir, "lista.csv"),
+            self.enc_lista,
+            self.participantes,
+        )
+
+        self.server = app.crear_servidor(
+            host="127.0.0.1",
+            puerto=0,
+            base_dir=self.base_dir,
+            downloads_dir=self.downloads_dir,
+        )
+        self.port = self.server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self._thread.join(timeout=5)
+        self._dl_tmp.cleanup()
+        self._tmp.cleanup()
+
+    def _request(self, method, path, payload=None):
+        data = None
+        headers = {}
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, dict(resp.headers.items()), resp.read()
+        except urllib.error.HTTPError as err:
+            cuerpo = err.read()
+            headers_err = dict(err.headers.items()) if err.headers else {}
+            err.close()
+            return err.code, headers_err, cuerpo
+
+    def _request_json(self, method, path, payload=None):
+        status, headers, raw = self._request(method, path, payload=payload)
+        parsed = json.loads(raw.decode("utf-8")) if raw else None
+        return status, headers, parsed
+
+    def _enc_meet(self):
+        return ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+
+    def _ingestar_dia_via_api(self, nombre_archivo, filas_meet, minimo=None, fecha=None, sobrescribir=False):
+        item = {
+            "nombre": nombre_archivo,
+            "contenido_b64": _b64_csv(self._enc_meet(), filas_meet),
+        }
+        if fecha is not None:
+            item["fecha"] = fecha
+        body = {"archivos": [item], "sobrescribir": sobrescribir}
+        if minimo is not None:
+            body["minimo"] = minimo
+        status, _, data = self._request_json("POST", "/api/procesar", body)
+        self.assertEqual(status, 200)
+        return data
+
+    # 1. Archivos estáticos
+    def test_archivos_estaticos(self):
+        esperados = [
+            ("/", "text/html; charset=utf-8"),
+            ("/styles.css", "text/css; charset=utf-8"),
+            ("/app.js", "application/javascript; charset=utf-8"),
+        ]
+        for ruta, content_type_esperado in esperados:
+            with self.subTest(ruta=ruta):
+                status, headers, cuerpo = self._request("GET", ruta)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers.get("Content-Type"), content_type_esperado)
+                self.assertGreater(len(cuerpo), 0)
+
+    # 2. /api/config y /api/descargas
+    def test_config_y_descargas(self):
+        status, _, cfg = self._request_json("GET", "/api/config")
+        self.assertEqual(status, 200)
+        self.assertEqual(cfg["minimo_defecto"], 155)
+        self.assertEqual(cfg["margen_casi_defecto"], asistencia.MARGEN_CASI_MINUTOS)
+        self.assertEqual(os.path.realpath(cfg["carpeta_descargas"]), os.path.realpath(self.downloads_dir))
+        self.assertTrue(cfg["lista_existe"])
+
+        # Colocar archivos en la carpeta de descargas aislada
+        nombre_meet = "Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"
+        _escribir_csv(
+            os.path.join(self.downloads_dir, nombre_meet),
+            self._enc_meet(),
+            [["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"]],
+        )
+        _escribir_csv(
+            os.path.join(self.downloads_dir, "reporte_sin_fecha.csv"),
+            self._enc_meet(),
+            [["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "1 h 00 min"]],
+        )
+        # CSV no compatible y sin fecha debe ignorarse
+        _escribir_csv(
+            os.path.join(self.downloads_dir, "notas_varias.csv"),
+            ["ColA", "ColB"],
+            [["1", "2"]],
+        )
+
+        status, _, desc = self._request_json("GET", "/api/descargas")
+        self.assertEqual(status, 200)
+        self.assertEqual(os.path.realpath(desc["carpeta"]), os.path.realpath(self.downloads_dir))
+        nombres = {a["nombre"]: a for a in desc["archivos"]}
+        self.assertIn(nombre_meet, nombres)
+        self.assertIn("reporte_sin_fecha.csv", nombres)
+        self.assertNotIn("notas_varias.csv", nombres)
+        self.assertEqual(nombres[nombre_meet]["fecha_detectada"], "08-12-2026")
+        self.assertFalse(nombres[nombre_meet]["ya_procesado"])
+        self.assertIsNone(nombres["reporte_sin_fecha.csv"]["fecha_detectada"])
+
+    # 3. /api/procesar: base64, lote múltiple, NO_DATE + manual, conflicto/sobrescribir y desde_descargas
+    def test_procesar_b64_lote_conflictos_y_descargas(self):
+        nombre_meet = "Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"
+        filas_dia1 = [
+            ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"],
+            ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "2 h 30 min"],  # 150 min -> casi_llego (F)
+            ["Monitor", "Sala 01", "monitor01@ejemplo.test", "3 h 00 min"],  # fuera de lista
+        ]
+
+        # 3a. Ingesta por contenido_b64 (incluyendo prefijo data URL)
+        status, _, res1 = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [
+                    {
+                        "nombre": nombre_meet,
+                        "contenido_b64": _b64_csv(self._enc_meet(), filas_dia1, con_data_url=True),
+                    }
+                ]
+            },
+        )
+        self.assertEqual(status, 200)
+        r0 = res1["resultados"][0]
+        self.assertTrue(r0["ok"])
+        self.assertFalse(r0["conflicto"])
+        self.assertEqual(r0["fecha"], "08-12-2026")
+        self.assertEqual(r0["archivo"], "08-12-2026.csv")
+        self.assertEqual(r0["resumen"]["asistencias"], 1)
+        self.assertEqual(r0["resumen"]["faltas"], 3)
+        self.assertEqual(r0["resumen"]["casi_llego"], 1)
+        self.assertEqual(len(r0["fuera_de_lista"]), 1)
+        self.assertTrue(os.path.isfile(os.path.join(self.base_dir, "raw", "08-12-2026.csv")))
+        self.assertTrue(os.path.isfile(os.path.join(self.base_dir, "reportes", "08-12-2026.csv")))
+
+        # 3b. Conflicto sin sobrescribir
+        status, _, res_conf = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [{"nombre": nombre_meet, "contenido_b64": _b64_csv(self._enc_meet(), filas_dia1)}],
+                "sobrescribir": False,
+            },
+        )
+        self.assertEqual(status, 200)
+        rc = res_conf["resultados"][0]
+        self.assertFalse(rc["ok"])
+        self.assertTrue(rc["conflicto"])
+        self.assertEqual(rc["fecha"], "08-12-2026")
+        self.assertTrue(rc["raw_existe"])
+        self.assertTrue(rc["reporte_existe"])
+
+        # 3c. Conflicto con sobrescribir=True (con nuevo mínimo)
+        filas_dia1_act = [
+            ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"],
+            ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "2 h 30 min"],
+            ["Camila", "Castillo Paredes", "ccastillo@ejemplo.test", "2 h 45 min"],
+        ]
+        status, _, res_sob = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [{"nombre": nombre_meet, "contenido_b64": _b64_csv(self._enc_meet(), filas_dia1_act)}],
+                "minimo": 150,
+                "sobrescribir": True,
+            },
+        )
+        self.assertEqual(status, 200)
+        rs = res_sob["resultados"][0]
+        self.assertTrue(rs["ok"])
+        self.assertFalse(rs["conflicto"])
+        self.assertEqual(rs["resumen"]["asistencias"], 3)
+
+        # 3d. Lote múltiple: un archivo válido (09-12-2026) + un archivo sin fecha (NO_DATE)
+        filas_dia2 = [
+            ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "3 h 00 min"],
+            ["Camila", "Castillo Paredes", "ccastillo@ejemplo.test", "2 h 50 min"],
+        ]
+        status, _, res_lote = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [
+                    {
+                        "nombre": "asistencia_09-12-2026.csv",
+                        "contenido_b64": _b64_csv(self._enc_meet(), filas_dia2),
+                    },
+                    {
+                        "nombre": "informe_sin_fecha.csv",
+                        "contenido_b64": _b64_csv(self._enc_meet(), filas_dia2),
+                    },
+                ]
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(res_lote["resultados"]), 2)
+        self.assertTrue(res_lote["resultados"][0]["ok"])
+        self.assertEqual(res_lote["resultados"][0]["fecha"], "09-12-2026")
+        self.assertFalse(res_lote["resultados"][1]["ok"])
+        self.assertEqual(res_lote["resultados"][1]["error_codigo"], "NO_DATE")
+
+        # 3e. Reenvío del archivo NO_DATE indicando fecha manual
+        status, _, res_manual = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [
+                    {
+                        "nombre": "informe_sin_fecha.csv",
+                        "contenido_b64": _b64_csv(self._enc_meet(), filas_dia2),
+                        "fecha": "10-12-2026",
+                    }
+                ]
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(res_manual["resultados"][0]["ok"])
+        self.assertEqual(res_manual["resultados"][0]["fecha"], "10-12-2026")
+
+        # 3f. Procesar desde_descargas (con fecha en nombre y con fechas_manuales)
+        nombre_dl_1 = "meet_11-12-2026.csv"
+        nombre_dl_2 = "meet_manual.csv"
+        _escribir_csv(os.path.join(self.downloads_dir, nombre_dl_1), self._enc_meet(), filas_dia1)
+        _escribir_csv(os.path.join(self.downloads_dir, nombre_dl_2), self._enc_meet(), filas_dia2)
+
+        status, _, res_dl = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "desde_descargas": [nombre_dl_1, nombre_dl_2],
+                "fechas_manuales": {nombre_dl_2: "12-12-2026"},
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([r["fecha"] for r in res_dl["resultados"]], ["11-12-2026", "12-12-2026"])
+        self.assertTrue(all(r["ok"] for r in res_dl["resultados"]))
+
+    # 4. /api/reprocesar
+    def test_reprocesar_cambiando_minimo(self):
+        self._ingestar_dia_via_api(
+            "Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv",
+            [
+                ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"],  # 160 min
+                ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "2 h 05 min"],   # 125 min
+            ],
+            minimo=155,
+        )
+        # Con mínimo 155 solo Lucía asiste (1)
+        status, _, rep_antes = self._request_json("GET", "/api/reporte?fecha=08-12-2026")
+        self.assertEqual(status, 200)
+        self.assertEqual(rep_antes["resumen"]["asistencias"], 1)
+
+        # Reprocesar con mínimo 120 -> Mateo también pasa a "A"
+        status, _, reproc = self._request_json(
+            "POST",
+            "/api/reprocesar",
+            {"fecha": "08-12-2026", "minimo": 120},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(reproc["fecha"], "08-12-2026")
+        self.assertEqual(reproc["resumen"]["asistencias"], 2)
+        self.assertEqual(reproc["resumen"]["minimo"], 120)
+
+        # Verificar que el reporte guardado refleje el cambio
+        status, _, rep_despues = self._request_json("GET", "/api/reporte?fecha=08-12-2026")
+        self.assertEqual(status, 200)
+        self.assertEqual(rep_despues["resumen"]["asistencias"], 2)
+
+    # 5. /api/dias, /api/reporte (filtros) y PATCH /api/reporte/registro (justificar J)
+    def test_dias_reporte_filtros_y_justificar_registro(self):
+        self._ingestar_dia_via_api(
+            "meet_08-12-2026.csv",
+            [
+                ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 45 min"],  # A (165)
+                ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "2 h 30 min"],   # F casi_llego (150)
+                ["Camila", "Castillo Paredes", "ccastillo@ejemplo.test", "0 h 40 min"],  # F (40)
+                # Diego no aparece -> F
+            ],
+        )
+        self._ingestar_dia_via_api(
+            "meet_09-12-2026.csv",
+            [
+                ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 45 min"],
+            ],
+        )
+
+        # GET /api/dias
+        status, _, dias_res = self._request_json("GET", "/api/dias")
+        self.assertEqual(status, 200)
+        self.assertEqual([d["fecha"] for d in dias_res["dias"]], ["08-12-2026", "09-12-2026"])
+        self.assertTrue(all(d["tiene_raw"] for d in dias_res["dias"]))
+
+        # GET /api/reporte filtro estado=CASI
+        status, _, rep_casi = self._request_json("GET", "/api/reporte?fecha=08-12-2026&estado=CASI")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(rep_casi["registros"]), 1)
+        self.assertEqual(rep_casi["registros"][0]["correo"], "mbenitez@ejemplo.test")
+
+        # GET /api/reporte filtro estado=F y q=castillo
+        status, _, rep_q = self._request_json("GET", "/api/reporte?fecha=08-12-2026&estado=F&q=castillo")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(rep_q["registros"]), 1)
+        self.assertEqual(rep_q["registros"][0]["correo"], "ccastillo@ejemplo.test")
+
+        # PATCH /api/reporte/registro -> justificar J
+        status, _, patch_res = self._request_json(
+            "PATCH",
+            "/api/reporte/registro",
+            {
+                "fecha": "08-12-2026",
+                "correo": "ccastillo@ejemplo.test",
+                "estado": "J",
+                "observacion": "Permiso médico presentado",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(patch_res["ok"])
+        self.assertEqual(patch_res["registro"]["asistencia"], "J")
+        self.assertEqual(patch_res["registro"]["observaciones"], "Permiso médico presentado")
+
+        # Verificar filtro estado=J en /api/reporte y conteo en /api/dias
+        status, _, rep_j = self._request_json("GET", "/api/reporte?fecha=08-12-2026&estado=J")
+        self.assertEqual(status, 200)
+        self.assertEqual(rep_j["resumen"]["justificados"], 1)
+        self.assertEqual(len(rep_j["registros"]), 1)
+        self.assertEqual(rep_j["registros"][0]["correo"], "ccastillo@ejemplo.test")
+
+        status, _, dias_post = self._request_json("GET", "/api/dias")
+        self.assertEqual(status, 200)
+        self.assertEqual(dias_post["dias"][0]["justificados"], 1)
+
+    # 6. /api/estudiantes, /api/estudiante y /api/matriz
+    def test_estudiantes_estudiante_y_matriz(self):
+        # Día 1: Lucía A, Mateo F, Camila F, Diego F
+        self._ingestar_dia_via_api(
+            "meet_08-12-2026.csv",
+            [["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"]],
+        )
+        # Día 2: Lucía A, Mateo A, Camila F, Diego F
+        self._ingestar_dia_via_api(
+            "meet_09-12-2026.csv",
+            [
+                ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"],
+                ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "2 h 45 min"],
+            ],
+        )
+        # Justificar a Camila en Día 2
+        status, _, _ = self._request_json(
+            "PATCH",
+            "/api/reporte/registro",
+            {
+                "fecha": "09-12-2026",
+                "correo": "ccastillo@ejemplo.test",
+                "estado": "J",
+                "observacion": "Justificado",
+            },
+        )
+        self.assertEqual(status, 200)
+
+        # GET /api/estudiantes general y con filtros
+        status, _, est_all = self._request_json("GET", "/api/estudiantes")
+        self.assertEqual(status, 200)
+        self.assertEqual(est_all["dias_analizados"], 2)
+        self.assertEqual(len(est_all["estudiantes"]), 4)
+        por_correo = {e["correo"]: e for e in est_all["estudiantes"]}
+        self.assertEqual(por_correo["ddominguez@ejemplo.test"]["racha_faltas_actual"], 2)
+        self.assertTrue(por_correo["ddominguez@ejemplo.test"]["alerta_faltas"])
+        self.assertEqual(por_correo["ccastillo@ejemplo.test"]["justificados"], 1)
+
+        status, _, est_filt = self._request_json("GET", "/api/estudiantes?min_consecutivas=2&q=dominguez")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(est_filt["estudiantes"]), 1)
+        self.assertEqual(est_filt["estudiantes"][0]["correo"], "ddominguez@ejemplo.test")
+
+        # GET /api/estudiante
+        correo_q = urllib.parse.quote("mbenitez@ejemplo.test")
+        status, _, hist = self._request_json("GET", f"/api/estudiante?correo={correo_q}")
+        self.assertEqual(status, 200)
+        self.assertEqual(hist["estudiante"]["correo"], "mbenitez@ejemplo.test")
+        self.assertEqual([h["asistencia"] for h in hist["historial"]], ["F", "A"])
+
+        # Estudiante inexistente -> 404
+        status, _, _ = self._request_json("GET", "/api/estudiante?correo=noexiste@ejemplo.test")
+        self.assertEqual(status, 404)
+
+        # GET /api/matriz
+        status, _, matriz = self._request_json("GET", "/api/matriz")
+        self.assertEqual(status, 200)
+        self.assertEqual(matriz["fechas"], ["08-12-2026", "09-12-2026"])
+        self.assertEqual(len(matriz["tendencia"]), 2)
+        self.assertEqual(len(matriz["filas"]), 4)
+        fila_camila = next(f for f in matriz["filas"] if f["correo"] == "ccastillo@ejemplo.test")
+        self.assertEqual(fila_camila["celdas"]["08-12-2026"]["asistencia"], "F")
+        self.assertEqual(fila_camila["celdas"]["09-12-2026"]["asistencia"], "J")
+
+    # 7. CRUD /api/lista y creación de respaldos
+    def test_crud_lista_y_respaldos(self):
+        backups_dir = os.path.join(self.base_dir, ".backups")
+
+        # GET /api/lista
+        status, _, lista_ini = self._request_json("GET", "/api/lista")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(lista_ini["participantes"]), 4)
+
+        # POST /api/lista
+        status, _, creado = self._request_json(
+            "POST",
+            "/api/lista",
+            {
+                "apellidos": "Espinoza Vargas",
+                "nombres": "Valeria",
+                "correo": "vespinoza@ejemplo.test",
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertTrue(creado["ok"])
+        self.assertEqual(creado["participante"]["correo"], "vespinoza@ejemplo.test")
+        respaldos_1 = os.listdir(backups_dir)
+        self.assertEqual(len(respaldos_1), 1)
+        self.assertTrue(respaldos_1[0].startswith("lista_"))
+
+        # Duplicado -> 409
+        status, _, _ = self._request_json(
+            "POST",
+            "/api/lista",
+            {
+                "apellidos": "Espinoza Vargas",
+                "nombres": "Valeria",
+                "correo": "vespinoza@ejemplo.test",
+            },
+        )
+        self.assertEqual(status, 409)
+
+        # PUT /api/lista
+        status, _, editado = self._request_json(
+            "PUT",
+            "/api/lista",
+            {
+                "correo_original": "vespinoza@ejemplo.test",
+                "apellidos": "Espinoza Salas",
+                "nombres": "Valeria Sofía",
+                "correo": "vsalas@ejemplo.test",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(editado["ok"])
+        self.assertEqual(editado["participante"]["correo"], "vsalas@ejemplo.test")
+        self.assertEqual(len(os.listdir(backups_dir)), 2)
+
+        # DELETE /api/lista
+        status, _, borrado = self._request_json(
+            "DELETE",
+            "/api/lista",
+            {"correo": "vsalas@ejemplo.test"},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(borrado["ok"])
+        self.assertEqual(len(os.listdir(backups_dir)), 3)
+
+        status, _, lista_fin = self._request_json("GET", "/api/lista")
+        self.assertEqual(status, 200)
+        correos_fin = [p["correo"] for p in lista_fin["participantes"]]
+        self.assertNotIn("vsalas@ejemplo.test", correos_fin)
+        self.assertEqual(len(correos_fin), 4)
+
+    # 8. POST /api/abrir y POST /api/consolidado/abrir con mock de app.abrir_en_sistema
+    def test_abrir_y_consolidado_mockeando_sistema(self):
+        self._ingestar_dia_via_api(
+            "meet_08-12-2026.csv",
+            [["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"]],
+        )
+
+        with patch("app.abrir_en_sistema") as mock_abrir:
+            # Abrir reporte del día
+            status, _, res_rep = self._request_json(
+                "POST",
+                "/api/abrir",
+                {"tipo": "reporte", "fecha": "08-12-2026"},
+            )
+            self.assertEqual(status, 200)
+            esperado_rep = os.path.realpath(os.path.join(self.base_dir, "reportes", "08-12-2026.csv"))
+            self.assertEqual(res_rep["ruta"], esperado_rep)
+            mock_abrir.assert_called_with(esperado_rep)
+
+            # Abrir raw del día
+            status, _, res_raw = self._request_json(
+                "POST",
+                "/api/abrir",
+                {"tipo": "raw", "fecha": "08-12-2026"},
+            )
+            self.assertEqual(status, 200)
+            esperado_raw = os.path.realpath(os.path.join(self.base_dir, "raw", "08-12-2026.csv"))
+            self.assertEqual(res_raw["ruta"], esperado_raw)
+            mock_abrir.assert_called_with(esperado_raw)
+
+            # Abrir carpeta de reportes
+            status, _, res_carp = self._request_json(
+                "POST",
+                "/api/abrir",
+                {"tipo": "carpeta_reportes"},
+            )
+            self.assertEqual(status, 200)
+            esperado_carp = os.path.realpath(os.path.join(self.base_dir, "reportes"))
+            self.assertEqual(res_carp["ruta"], esperado_carp)
+            mock_abrir.assert_called_with(esperado_carp)
+
+            # Consolidado + abrir
+            status, _, res_cons = self._request_json("POST", "/api/consolidado/abrir", {})
+            self.assertEqual(status, 200)
+            self.assertTrue(res_cons["ok"])
+            self.assertEqual(res_cons["archivo"], "consolidado_08-12-2026_a_08-12-2026.csv")
+            self.assertTrue(os.path.isfile(res_cons["ruta"]))
+            mock_abrir.assert_called_with(res_cons["ruta"])
+            self.assertEqual(mock_abrir.call_count, 4)
+
+            filas_cons = _leer_csv(res_cons["ruta"])
+            self.assertIn("08-12-2026", filas_cons[0])
+
+    # 9. Seguridad: path traversal y tipos inválidos
+    def test_seguridad_path_traversal_y_validaciones(self):
+        # Traversal en POST /api/abrir (fecha)
+        status, _, err_trav = self._request_json(
+            "POST",
+            "/api/abrir",
+            {"tipo": "reporte", "fecha": "../../etc/passwd"},
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("error", err_trav)
+
+        # Tipo inválido en POST /api/abrir
+        status, _, err_tipo = self._request_json(
+            "POST",
+            "/api/abrir",
+            {"tipo": "secreto", "fecha": "08-12-2026"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("error", err_tipo)
+
+        # Traversal en desde_descargas
+        status, _, err_dl = self._request_json(
+            "POST",
+            "/api/procesar",
+            {"desde_descargas": ["../lista.csv"]},
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("error", err_dl)
+
+        # Symlink en descargas apuntando fuera de downloads_dir -> 403
+        symlink_malo = os.path.join(self.downloads_dir, "escape_08-12-2026.csv")
+        os.symlink(os.path.join(self.base_dir, "lista.csv"), symlink_malo)
+        status, _, err_sym = self._request_json(
+            "POST",
+            "/api/procesar",
+            {"desde_descargas": ["escape_08-12-2026.csv"]},
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("error", err_sym)
+
+        # Archivo inexistente en descargas -> 404
+        status, _, err_404 = self._request_json(
+            "POST",
+            "/api/procesar",
+            {"desde_descargas": ["no_existe_08-12-2026.csv"]},
+        )
+        self.assertEqual(status, 404)
+        self.assertIn("error", err_404)
+
+
+if __name__ == "__main__":
+    unittest.main()

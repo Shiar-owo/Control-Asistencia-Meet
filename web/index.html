@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Control de Asistencia CEPRUNSA — Google Meet</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <span class="brand-badge" aria-hidden="true">CA</span>
+        <div>
+          <h1 class="brand-title">Control de Asistencia CEPRUNSA — Google Meet</h1>
+          <p class="brand-subtitle" id="topbar-estado-lista">Cargando configuración...</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-secondary" id="btn-abrir-carpeta-reportes">
+          Abrir carpeta reportes/
+        </button>
+        <button type="button" class="btn btn-danger-outline" id="btn-apagar-servidor">
+          Apagar servidor
+        </button>
+      </div>
+    </div>
+    <nav class="tabs-nav" aria-label="Secciones principales">
+      <div class="tabs-inner" role="tablist">
+        <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="subir" id="tab-btn-subir">
+          Subir informes
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dia" id="tab-btn-dia">
+          Por día
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="estudiante" id="tab-btn-estudiante">
+          Por estudiante
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="matriz" id="tab-btn-matriz">
+          Resumen y Matriz
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="lista" id="tab-btn-lista">
+          Lista base
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="main-container">
+    <div id="alerta-sin-lista" class="banner banner-warning is-hidden" role="alert">
+      <strong>Atención:</strong> No se encontró <code>lista.csv</code> en el proyecto. Verifica la carpeta del repositorio o agrega la lista base antes de procesar informes.
+    </div>
+
+    <!-- PESTAÑA 1: SUBIR INFORMES -->
+    <section class="tab-panel is-active" id="panel-subir" role="tabpanel" aria-labelledby="tab-btn-subir">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Tiempo mínimo de permanencia</h2>
+            <p class="muted">Define el umbral necesario para marcar asistencia (<code>A</code>).</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-restaurar-minimo">
+            Restaurar 2 h 35 min
+          </button>
+        </div>
+        <div class="minimo-grid">
+          <div class="field-group">
+            <label for="subir-horas">Horas</label>
+            <input type="number" id="subir-horas" min="0" max="23" step="1" value="2">
+          </div>
+          <div class="field-group">
+            <label for="subir-minutos">Minutos</label>
+            <input type="number" id="subir-minutos" min="0" max="59" step="1" value="35">
+          </div>
+          <div class="minimo-resumen" id="subir-minimo-resumen">
+            Total: <strong>155 min</strong> (2 h 35 min)
+          </div>
+        </div>
+        <p class="field-error is-hidden" id="subir-minimo-error">El tiempo mínimo debe ser de al menos 1 minuto.</p>
+      </div>
+
+      <div class="grid-two-cols">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Informes detectados en Descargas</h2>
+              <p class="muted mono-text" id="descargas-carpeta">Buscando carpeta...</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-actualizar-descargas">
+              Actualizar
+            </button>
+          </div>
+          <div id="descargas-lista" class="descargas-lista">
+            <p class="empty-state">Cargando informes de Descargas...</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Subir archivos CSV manualmente</h2>
+              <p class="muted">Arrastra uno o varios informes de Google Meet o selecciónalos desde tu equipo.</p>
+            </div>
+          </div>
+
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra archivos CSV aquí o haz clic para seleccionar">
+            <input type="file" id="input-archivos" accept=".csv,text/csv" multiple class="sr-only">
+            <div class="dropzone-icon" aria-hidden="true">CSV</div>
+            <p class="dropzone-title">Arrastra aquí tus informes de Google Meet (.csv)</p>
+            <p class="dropzone-sub">o haz clic para examinar archivos (soporta múltiples archivos a la vez)</p>
+          </div>
+
+          <div id="cola-archivos-wrapper" class="cola-wrapper is-hidden">
+            <div class="cola-header">
+              <h3>Archivos en cola (<span id="cola-cantidad">0</span>)</h3>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-limpiar-cola">Limpiar cola</button>
+            </div>
+            <div id="cola-archivos" class="cola-archivos"></div>
+            <div class="cola-actions">
+              <button type="button" class="btn btn-primary" id="btn-procesar-cola">
+                Procesar informes
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="subir-resultados" class="resultados-section is-hidden"></div>
+    </section>
+
+    <!-- PESTAÑA 2: POR DÍA -->
+    <section class="tab-panel" id="panel-dia" role="tabpanel" aria-labelledby="tab-btn-dia">
+      <div class="card">
+        <div class="toolbar-wrap">
+          <div class="field-group grow-sm">
+            <label for="dia-selector">Fecha del reporte</label>
+            <select id="dia-selector">
+              <option value="">Cargando días...</option>
+            </select>
+          </div>
+          <div class="toolbar-buttons">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-abrir-reporte" disabled>
+              Abrir reporte
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-abrir-raw" disabled>
+              Abrir raw
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-copiar-af" disabled>
+              Copiar columna A/F
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-copiar-ausentes" disabled>
+              Copiar ausentes
+            </button>
+          </div>
+        </div>
+
+        <div class="reprocesar-bar" id="dia-reprocesar-bar">
+          <span class="reprocesar-label">Reprocesar con otro mínimo:</span>
+          <label class="inline-field">
+            <span>Horas</span>
+            <input type="number" id="dia-reprocesar-horas" min="0" max="23" step="1" value="2">
+          </label>
+          <label class="inline-field">
+            <span>Min</span>
+            <input type="number" id="dia-reprocesar-minutos" min="0" max="59" step="1" value="35">
+          </label>
+          <span class="muted mono-text" id="dia-reprocesar-total">(155 min)</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-dia-reprocesar" disabled>
+            Reprocesar día
+          </button>
+        </div>
+      </div>
+
+      <div id="dia-contenido">
+        <div class="card">
+          <p class="empty-state">Selecciona una fecha para ver el reporte de asistencia.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 3: POR ESTUDIANTE -->
+    <section class="tab-panel" id="panel-estudiante" role="tabpanel" aria-labelledby="tab-btn-estudiante">
+      <div class="estudiante-layout">
+        <div class="card estudiante-sidebar">
+          <div class="card-header">
+            <h2>Buscar estudiante</h2>
+          </div>
+          <div class="field-group">
+            <label for="est-buscar">Apellidos, nombres o correo</label>
+            <input type="search" id="est-buscar" placeholder="Ej. Perez, Ana o correo...">
+          </div>
+          <div id="est-lista-resultados" class="est-lista-resultados">
+            <p class="empty-state">Cargando estudiantes...</p>
+          </div>
+        </div>
+
+        <div class="estudiante-detalle" id="est-detalle">
+          <div class="card">
+            <p class="empty-state">Selecciona un estudiante de la lista para ver su ficha e historial cronológico.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 4: RESUMEN Y MATRIZ -->
+    <section class="tab-panel" id="panel-matriz" role="tabpanel" aria-labelledby="tab-btn-matriz">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Tendencia diaria de asistencia</h2>
+            <p class="muted" id="matriz-rango-info">Porcentaje de asistencia por sesión registrada.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-abrir-consolidado">
+            Abrir consolidado en LibreOffice
+          </button>
+        </div>
+        <div id="matriz-grafico" class="grafico-container">
+          <p class="empty-state">Cargando gráfico de tendencia...</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="filtros-grid">
+          <div class="field-group">
+            <label for="matriz-desde">Desde</label>
+            <input type="date" id="matriz-desde">
+          </div>
+          <div class="field-group">
+            <label for="matriz-hasta">Hasta</label>
+            <input type="date" id="matriz-hasta">
+          </div>
+          <div class="field-group">
+            <label for="matriz-buscar">Buscar estudiante</label>
+            <input type="search" id="matriz-buscar" placeholder="Apellidos, nombres o correo...">
+          </div>
+          <div class="field-group">
+            <label for="matriz-min-faltas">Faltas totales ≥</label>
+            <input type="number" id="matriz-min-faltas" min="0" step="1" placeholder="Todas">
+          </div>
+          <div class="field-group">
+            <label for="matriz-min-consecutivas">Faltas consecutivas ≥</label>
+            <input type="number" id="matriz-min-consecutivas" min="0" step="1" placeholder="Todas">
+          </div>
+          <div class="filtros-acciones">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-matriz-limpiar">Limpiar</button>
+          </div>
+        </div>
+
+        <div class="vista-switch-bar">
+          <div class="segmented-control" role="group" aria-label="Modo de visualización">
+            <button type="button" class="seg-btn is-active" id="btn-vista-resumen" data-vista="resumen">
+              Tabla resumen
+            </button>
+            <button type="button" class="seg-btn" id="btn-vista-matriz" data-vista="matriz">
+              Matriz visual (Estudiante × Días)
+            </button>
+          </div>
+
+          <div class="field-group inline-sort" id="matriz-orden-wrapper">
+            <label for="matriz-orden">Ordenar por</label>
+            <select id="matriz-orden">
+              <option value="alfabetico">Alfabético (Apellidos)</option>
+              <option value="mas_faltas">Mayor número de faltas</option>
+              <option value="menor_pct">Menor % de asistencia</option>
+              <option value="mayor_racha">Mayor racha de faltas</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="matriz-contenido">
+          <p class="empty-state">Cargando datos...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 5: LISTA BASE -->
+    <section class="tab-panel" id="panel-lista" role="tabpanel" aria-labelledby="tab-btn-lista">
+      <div class="banner banner-info">
+        <strong>Respaldo automático:</strong> Cada vez que agregas, editas o eliminas un participante, se guarda una copia de seguridad automática de <code>lista.csv</code> en la carpeta <code>.backups/</code>.
+      </div>
+
+      <div class="card">
+        <div class="toolbar-wrap">
+          <div class="field-group grow">
+            <label for="lista-buscar">Buscar en lista base</label>
+            <input type="search" id="lista-buscar" placeholder="Apellidos, nombres o correo...">
+          </div>
+          <div class="toolbar-buttons">
+            <span class="badge badge-neutral" id="lista-contador">0 participantes</span>
+            <button type="button" class="btn btn-primary" id="btn-agregar-estudiante">
+              Agregar estudiante
+            </button>
+          </div>
+        </div>
+
+        <div id="lista-tabla-wrapper">
+          <p class="empty-state">Cargando lista base...</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: EDITAR / JUSTIFICAR ASISTENCIA -->
+  <div class="modal-backdrop is-hidden" id="modal-justificar" role="dialog" aria-modal="true" aria-labelledby="modal-justificar-titulo">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-justificar-titulo">Editar / Justificar asistencia</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-justificar" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-justificar">
+        <div class="modal-body">
+          <div class="modal-info-box" id="justificar-info"></div>
+
+          <div class="field-group">
+            <label>Estado de asistencia</label>
+            <div class="estado-selector">
+              <label class="estado-option">
+                <input type="radio" name="justificar-estado" value="A">
+                <span class="badge badge-a">A — Asistencia</span>
+              </label>
+              <label class="estado-option">
+                <input type="radio" name="justificar-estado" value="F">
+                <span class="badge badge-f">F — Falta</span>
+              </label>
+              <label class="estado-option">
+                <input type="radio" name="justificar-estado" value="J">
+                <span class="badge badge-j">J — Justificado</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="justificar-observacion">Observación</label>
+            <textarea id="justificar-observacion" rows="3" placeholder="Escribe el motivo o detalle de la observación..."></textarea>
+            <div class="quick-chips">
+              <button type="button" class="chip-btn" data-chip="Justificación médica">Justificación médica</button>
+              <button type="button" class="chip-btn" data-chip="Problema de conexión comprobado">Problema de conexión</button>
+              <button type="button" class="chip-btn" data-chip="Permiso autorizado">Permiso autorizado</button>
+              <button type="button" class="chip-btn" data-chip="">Limpiar</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-justificar">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-guardar-justificacion">Guardar cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: AGREGAR / EDITAR PARTICIPANTE EN LISTA.CSV -->
+  <div class="modal-backdrop is-hidden" id="modal-participante" role="dialog" aria-modal="true" aria-labelledby="modal-participante-titulo">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-participante-titulo">Agregar estudiante</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-participante" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-participante">
+        <div class="modal-body">
+          <div class="field-group">
+            <label for="part-apellidos">Apellidos</label>
+            <input type="text" id="part-apellidos" required placeholder="Ej. Quispe Mamani">
+          </div>
+          <div class="field-group">
+            <label for="part-nombres">Nombres</label>
+            <input type="text" id="part-nombres" required placeholder="Ej. María Elena">
+          </div>
+          <div class="field-group">
+            <label for="part-correo">Correo electrónico</label>
+            <input type="email" id="part-correo" required placeholder="Ej. estudiante@ejemplo.edu.pe">
+          </div>
+          <p class="muted small-note">Se guardará un respaldo automático en <code>.backups/</code> antes de modificar <code>lista.csv</code>.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-participante">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-guardar-participante">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMACIÓN -->
+  <div class="modal-backdrop is-hidden" id="modal-confirmar" role="dialog" aria-modal="true" aria-labelledby="modal-confirmar-titulo">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="modal-confirmar-titulo">Confirmar acción</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-confirmar" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-confirmar-mensaje"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-confirmar-cancelar" data-close-modal="modal-confirmar">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btn-confirmar-aceptar">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AVISO DE SERVIDOR APAGADO -->
+  <div class="modal-backdrop is-hidden" id="overlay-apagado" role="alertdialog" aria-modal="true" aria-labelledby="apagado-titulo">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="apagado-titulo">Servidor detenido</h3>
+      </div>
+      <div class="modal-body">
+        <p>El servidor local de Control de Asistencia CEPRUNSA se ha apagado correctamente.</p>
+        <p class="muted">Ya puedes cerrar esta pestaña del navegador.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
