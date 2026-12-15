@@ -28,6 +28,8 @@ _ESTATICOS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/logo.svg": ("logo.svg", "image/svg+xml; charset=utf-8"),
+    "/favicon.png": ("favicon.png", "image/png"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
 }
 
 _DATA_URL_PREFIX_RE = re.compile(r"^data:[^;]*;base64,", re.IGNORECASE)
@@ -210,9 +212,6 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
         ruta = urllib.parse.urlsplit(self.path).path
         if ruta in _ESTATICOS:
             self._ejecutar_seguro(lambda: self._servir_estatico(ruta))
-            return
-        if ruta == "/favicon.ico":
-            self._enviar_bytes(204, "image/x-icon", b"")
             return
 
         rutas_get = {
