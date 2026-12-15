@@ -1059,6 +1059,87 @@ tbody tr.row-clickable {
   max-width: 360px;
 }
 
+.dia-picker-grid {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex: 1 1 520px;
+  flex-wrap: wrap;
+}
+
+.dia-mes-field {
+  flex: 0 1 190px;
+  min-width: 165px;
+}
+
+.dia-fecha-field {
+  flex: 1 1 260px;
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.dia-ir-field {
+  flex: 0 0 auto;
+}
+
+.dia-ir-field input[type="date"] {
+  width: auto;
+}
+
+.dia-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dia-nav-group select {
+  flex: 1;
+  min-width: 0;
+}
+
+.dia-nav-group .btn {
+  padding: 7px 10px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.reporte-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+
+.reporte-minimo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  border: 1px solid var(--primary-border);
+}
+
+.matriz-th-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+  gap: 1px;
+}
+
+.matriz-th-dow {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
 .reprocesar-bar {
   margin-top: 14px;
   padding-top: 12px;

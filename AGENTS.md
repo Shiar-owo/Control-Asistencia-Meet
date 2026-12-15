@@ -4,7 +4,7 @@ Guía de referencia para agentes y colaboradores que trabajen en este repositori
 
 ## 1. Propósito del proyecto
 
-Sistema local en Python para evaluar y gestionar la asistencia a reuniones de Google Meet (CEPRUNSA).
+Sistema local en Python para evaluar y gestionar la asistencia a reuniones de Google Meet (`Control-Asistencia-Meet`).
 
 Combina una lista base de participantes (`lista.csv`) con los informes diarios de asistencia de Google Meet (`raw/DD-MM-YYYY.csv`) y genera reportes CSV en `reportes/DD-MM-YYYY.csv` marcando cada registro con **`A`** (asistencia), **`F`** (falta) o **`J`** (justificado en ediciones posteriores), según un tiempo mínimo de permanencia por defecto de **`155` minutos (`2 h 35 min`)**.
 
@@ -79,8 +79,10 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
   - Umbral por defecto: `MINUTOS_MINIMOS = 155` (`2 h 35 min`).
   - Casos límite ("casi llegó"): `MARGEN_CASI_MINUTOS = 10`; marca `F` con `(minimo - margen_casi) <= minutos < minimo` (excluyendo ausentes que no aparecen en Meet).
 - **Columnas `Nombre` y `Apellido` invertidas en `lista.csv`**: en los datos de entrada, la columna `Nombre` contiene los apellidos y `Apellido` contiene los nombres. El reporte de salida conserva exactamente las columnas de `lista.csv` en su orden original, agrega `Permanencia`, `Asistencia` y `Observaciones` al final, y ordena las filas por `(norm(Nombre), norm(Apellido))`.
-- **Formato unificado de archivos y compatibilidad histórica**:
+- **Formato unificado de archivos, metadatos y compatibilidad histórica**:
   - Los nuevos archivos guardados por ingesta, reprocesamiento o CLI usan el nombre canónico `DD-MM-YYYY.csv` tanto en `raw/` como en `reportes/`.
+  - Todo nuevo reporte generado en `reportes/DD-MM-YYYY.csv` incluye en la primera fila el metadato `Tiempo mínimo considerado:,<H h MM min (N min)>` antes del encabezado de columnas (`escribir_reporte_csv()`), y `actualizar_registro()` preserva dicha fila. `_leer_reporte_con_meta()` mantiene compatibilidad con reportes históricos sin esa fila (infiriendo el mínimo desde `Observaciones` cuando existe `"menos de ..."`).
+  - Toda fecha expuesta por `asistencia.py` y mostrada en la interfaz web incluye el día de la semana (`Lunes`, `Martes`, ...) calculado según el calendario (`nombre_dia_semana()`), y `listar_dias()` incluye `mes_clave` (`YYYY-MM`) para agrupar selectores de fecha.
   - `fecha_de_nombre()` y `parse_fecha_str()` soportan `DD-MM-YYYY`, `YYYY-MM-DD` (incluyendo nombres exportados por Meet como `"Informe de asistencia a ... (2026-12-08 15:39).csv"`) y `DD-MM-YY`.
   - En lectura (`_descubrir_reportes()`, `buscar_raw_por_fecha()`, `buscar_reporte_por_fecha()`), se soportan reportes históricos `DD-MM-YY.csv` dando prioridad a `DD-MM-YYYY.csv` cuando ambos existen para la misma fecha.
   - `_descubrir_reportes()` ignora archivos ocultos (`.`), archivos de bloqueo de LibreOffice (`.~lock.*`), `.gitkeep` y exportaciones consolidadas (`consolidado_*.csv`).
@@ -110,10 +112,11 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
   - `log_message()` silenciado para no exponer correos electrónicos en logs HTTP.
   - `abrir_en_sistema()` usa `os.startfile` (Windows), `open` (macOS) o `xdg-open` (Linux) sin descargar copias duplicadas.
 
-## 7. Convenciones de código y mantenimiento
+## 7. Convenciones de código, flujo Git y mantenimiento
 
 - Código, comentarios, mensajes CLI/HTTP, encabezados CSV, UI y documentación en **español**.
-- Mantener la separación actual: lógica de dominio en `asistencia.py`, servidor HTTP en `app.py`, CLI delgado en `script_asistencia.py` y frontend vanilla en `web/`.
+- **Flujo obligatorio en Git/GitHub**: trabajar siempre en ramas descriptivas (nunca directo sobre `main`) y entregar los cambios mediante Pull Requests creados y fusionados con `gh`.
+- Mantener la separación actual: lógica de dominio en `asistencia.py`, servidor HTTP en `app.py`, CLI delgado en `script_asistencia.py` y frontend vanilla en `web/` (incluyendo modo claro/oscuro persistente y paginación en consultas por estudiante).
 - Si se modifican argumentos CLI, endpoints HTTP, formato de columnas o reglas de asistencia, actualizar en conjunto `README.md`, `AGENTS.md`, el docstring de `script_asistencia.py` y las pruebas en `tests/`.
 
 ## 8. Privacidad (PII) y pruebas seguras

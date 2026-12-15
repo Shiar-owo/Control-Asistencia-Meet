@@ -31,7 +31,7 @@ import sys
 
 from asistencia import (
     MINUTOS_MINIMOS,
-    escribir_csv_atomico,
+    escribir_reporte_csv,
     evaluar_asistencia,
     ruta_entrada,
     ruta_salida,
@@ -55,7 +55,7 @@ def main():
         ruta_informe = ruta_entrada(args.informe)
         resultado = evaluar_asistencia(ruta_lista_csv, ruta_informe, minimo=args.minimo)
         salida = ruta_salida(ruta_informe)
-        escribir_csv_atomico(salida, resultado["encabezado_salida"], resultado["filas_csv"])
+        escribir_reporte_csv(salida, resultado["encabezado_salida"], resultado["filas_csv"], args.minimo)
     except (FileNotFoundError, ValueError) as exc:
         sys.exit(str(exc))
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Núcleo de datos para el sistema de control de asistencia CEPRUNSA.
+Núcleo de datos para el sistema de control de asistencia de reuniones de Google Meet.
 
 Provee utilidades de normalización, lectura/escritura atómica de CSV,
 evaluación de informes de Google Meet, ingesta y reproceso, consultas
@@ -17,6 +17,9 @@ import unicodedata
 MINUTOS_MINIMOS = 155  # 2 h 35 min
 MARGEN_CASI_MINUTOS = 10
 ESTADOS_VALIDOS = ("A", "F", "J")
+ETIQUETA_TIEMPO_MINIMO = "Tiempo mínimo considerado:"
+DIAS_SEMANA = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+DIAS_SEMANA_CORTOS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
 _CONECTORES_NOMBRE = frozenset({
     "del", "las", "los", "con", "sin", "por", "para", "san", "santa", "una", "uno",
@@ -38,6 +41,27 @@ def fmt(minutos):
     """Formatea minutos numéricos como 'H h MM min'."""
     m = int(round(minutos))
     return f"{m // 60} h {m % 60:02d} min"
+
+
+def formatear_minimo_considerado(minimo):
+    """Formatea el tiempo mínimo considerado como 'H h MM min (N min)'."""
+    m = int(round(minimo))
+    return f"{fmt(m)} ({m} min)"
+
+
+def nombre_dia_semana(fecha):
+    """Devuelve el nombre del día de la semana en español según el calendario."""
+    return DIAS_SEMANA[fecha.weekday()]
+
+
+def nombre_dia_corto(fecha):
+    """Devuelve la abreviatura de 3 letras del día de la semana en español."""
+    return DIAS_SEMANA_CORTOS[fecha.weekday()]
+
+
+def fmt_fecha_con_dia(fecha):
+    """Formatea una fecha como 'DD-MM-YYYY (Día)'."""
+    return f"{fecha:%d-%m-%Y} ({nombre_dia_semana(fecha)})"
 
 
 def parse_duracion(texto):
@@ -135,7 +159,7 @@ def leer_csv(ruta):
         raise ValueError(f"El archivo '{ruta}' no tiene codificación UTF-8 válida.") from exc
 
 
-def escribir_csv_atomico(ruta, encabezados, filas):
+def escribir_csv_atomico(ruta, encabezados, filas, prefijo_filas=None):
     """Escribe un CSV en utf-8-sig de forma atómica usando un archivo temporal y os.replace."""
     ruta_abs = os.path.abspath(ruta)
     directorio = os.path.dirname(ruta_abs)
@@ -153,6 +177,8 @@ def escribir_csv_atomico(ruta, encabezados, filas):
         ) as tmp:
             tmp_path = tmp.name
             writer = csv.writer(tmp)
+            if prefijo_filas:
+                writer.writerows(prefijo_filas)
             writer.writerow(encabezados)
             writer.writerows(filas)
             tmp.flush()
@@ -168,6 +194,12 @@ def escribir_csv_atomico(ruta, encabezados, filas):
             except OSError:
                 pass
         raise
+
+
+def escribir_reporte_csv(ruta, encabezados, filas, minimo):
+    """Escribe un reporte diario incluyendo en la cabecera el tiempo mínimo considerado."""
+    prefijo = [[ETIQUETA_TIEMPO_MINIMO, formatear_minimo_considerado(minimo)]]
+    escribir_csv_atomico(ruta, encabezados, filas, prefijo_filas=prefijo)
 
 
 def _escribir_bytes_atomico(ruta, contenido_bytes):
@@ -553,6 +585,7 @@ def ingestar_informe(
         return {
             "conflicto": True,
             "fecha": f"{fecha:%d-%m-%Y}",
+            "dia_semana": nombre_dia_semana(fecha),
             "archivo": archivo,
             "raw_existe": raw_existe,
             "reporte_existe": reporte_existe,
@@ -576,14 +609,18 @@ def ingestar_informe(
                 pass
 
     _escribir_bytes_atomico(raw_ruta, data)
-    escribir_csv_atomico(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"])
+    escribir_reporte_csv(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"], minimo)
 
     return {
         "conflicto": False,
         "fecha": f"{fecha:%d-%m-%Y}",
+        "dia_semana": nombre_dia_semana(fecha),
         "archivo": archivo,
         "raw_ruta": raw_ruta,
         "reporte_ruta": reporte_ruta,
+        "minimo_considerado": int(minimo),
+        "minimo_considerado_fmt": formatear_minimo_considerado(minimo),
+        "minimo_estimado": False,
         "resumen": eval_res["resumen"],
         "registros": eval_res["registros"],
         "fuera_de_lista": eval_res["fuera_de_lista"],
@@ -600,13 +637,17 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
     eval_res = evaluar_asistencia(lista_ruta, raw_ruta, minimo=minimo, margen_casi=margen_casi)
     archivo = nombre_archivo_fecha(fecha)
     reporte_ruta = os.path.join(base_dir, "reportes", archivo)
-    escribir_csv_atomico(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"])
+    escribir_reporte_csv(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"], minimo)
     return {
         "conflicto": False,
         "fecha": f"{fecha:%d-%m-%Y}",
+        "dia_semana": nombre_dia_semana(fecha),
         "archivo": archivo,
         "raw_ruta": raw_ruta,
         "reporte_ruta": reporte_ruta,
+        "minimo_considerado": int(minimo),
+        "minimo_considerado_fmt": formatear_minimo_considerado(minimo),
+        "minimo_estimado": False,
         "resumen": eval_res["resumen"],
         "registros": eval_res["registros"],
         "fuera_de_lista": eval_res["fuera_de_lista"],
@@ -646,14 +687,49 @@ def _descubrir_reportes(base_dir="."):
     return [(fecha, info[1], info[2]) for fecha, info in sorted(por_fecha.items(), key=lambda kv: kv[0])]
 
 
-def _leer_reporte_csv(ruta):
-    """Lee un CSV de reporte y detecta sus índices de columnas."""
+def _parse_minimo_de_celda(texto):
+    """Extrae los minutos mínimos desde '2 h 35 min (155 min)' o similar."""
+    if not texto:
+        return None
+    m = re.search(r"\((\d+)\s*min\)", str(texto), re.IGNORECASE)
+    if m:
+        val = int(m.group(1))
+        return val if val > 0 else None
+    dur = parse_duracion(texto)
+    if dur > 0:
+        return int(round(dur))
+    return None
+
+
+def _leer_reporte_con_meta(ruta):
+    """Lee un CSV de reporte soportando metadato inicial de tiempo mínimo y reportes históricos."""
     filas = [f for f in leer_csv(ruta) if any(c.strip() for c in f)]
     if not filas:
-        return [], [], {}
-    enc = filas[0]
+        return [], [], {}, {"prefijo_filas": [], "minimo_minutos": None}
+
+    prefijo_filas = []
+    minimo_minutos = None
+    minimo_explicito = False
+    inicio_enc = 0
+
+    primera_celda = norm(filas[0][0]) if filas[0] else ""
+    if primera_celda.startswith("tiempo minimo considerado"):
+        prefijo_filas = [filas[0]]
+        if len(filas[0]) > 1:
+            minimo_minutos = _parse_minimo_de_celda(filas[0][1])
+            minimo_explicito = minimo_minutos is not None
+        inicio_enc = 1
+
+    if len(filas) <= inicio_enc:
+        return [], [], {}, {
+            "prefijo_filas": prefijo_filas,
+            "minimo_minutos": minimo_minutos,
+            "minimo_explicito": minimo_explicito,
+        }
+
+    enc = filas[inicio_enc]
     ancho = len(enc)
-    datos = [(f + [""] * ancho)[:ancho] for f in filas[1:]]
+    datos = [(f + [""] * ancho)[:ancho] for f in filas[inicio_enc + 1:]]
     cols = _resolver_columnas(enc, [
         ("cor", ["correo", "email", "e-mail"]),
         ("asis", ["asistencia"]),
@@ -664,6 +740,27 @@ def _leer_reporte_csv(ruta):
     ])
     if cols["cor"] is None or cols["asis"] is None:
         raise ValueError(f"El reporte '{ruta}' no tiene columnas de correo o asistencia.")
+
+    if minimo_minutos is None and cols["obs"] is not None:
+        for fila in datos:
+            obs_txt = norm(fila[cols["obs"]])
+            m_obs = re.search(r"menos de\s+(.+)$", obs_txt)
+            if m_obs:
+                dur = parse_duracion(m_obs.group(1))
+                if dur > 0:
+                    minimo_minutos = int(round(dur))
+                    break
+
+    return enc, datos, cols, {
+        "prefijo_filas": prefijo_filas,
+        "minimo_minutos": minimo_minutos,
+        "minimo_explicito": minimo_explicito,
+    }
+
+
+def _leer_reporte_csv(ruta):
+    """Lee un CSV de reporte y detecta sus índices de columnas."""
+    enc, datos, cols, _ = _leer_reporte_con_meta(ruta)
     return enc, datos, cols
 
 
@@ -708,18 +805,25 @@ def listar_dias(base_dir="."):
     """Devuelve el resumen de cada día con reporte en orden cronológico ascendente."""
     dias = []
     for fecha, nombre, ruta in _descubrir_reportes(base_dir=base_dir):
-        _, datos, cols = _leer_reporte_csv(ruta)
-        registros = _extraer_registros_reporte(datos, cols)
+        _, datos, cols, meta = _leer_reporte_con_meta(ruta)
+        minimo_dia = meta["minimo_minutos"] if meta["minimo_minutos"] is not None else MINUTOS_MINIMOS
+        minimo_estimado = not meta.get("minimo_explicito", False)
+        registros = _extraer_registros_reporte(datos, cols, minimo_ref=minimo_dia)
         total, asistencias, faltas, justificados, porcentaje = _contar_estados(registros)
         dias.append({
             "fecha": f"{fecha:%d-%m-%Y}",
             "fecha_iso": f"{fecha:%Y-%m-%d}",
+            "mes_clave": f"{fecha:%Y-%m}",
+            "dia_semana": nombre_dia_semana(fecha),
             "archivo": nombre,
             "total": total,
             "asistencias": asistencias,
             "faltas": faltas,
             "justificados": justificados,
             "porcentaje": porcentaje,
+            "minimo_considerado": minimo_dia,
+            "minimo_considerado_fmt": formatear_minimo_considerado(minimo_dia),
+            "minimo_estimado": minimo_estimado,
             "tiene_raw": buscar_raw_por_fecha(fecha, base_dir=base_dir) is not None,
         })
     return dias
@@ -739,8 +843,15 @@ def obtener_reporte(
     if not ruta_rep:
         raise FileNotFoundError(f"No existe reporte para la fecha {fecha:%d-%m-%Y}.")
 
-    _, datos, cols = _leer_reporte_csv(ruta_rep)
-    todos = _extraer_registros_reporte(datos, cols, margen_casi=margen_casi, minimo_ref=minimo_ref)
+    _, datos, cols, meta = _leer_reporte_con_meta(ruta_rep)
+    minimo_efectivo = meta["minimo_minutos"] if meta["minimo_minutos"] is not None else int(minimo_ref)
+    minimo_estimado = not meta.get("minimo_explicito", False)
+    todos = _extraer_registros_reporte(
+        datos,
+        cols,
+        margen_casi=margen_casi,
+        minimo_ref=minimo_efectivo,
+    )
 
     total, asistencias, faltas, justificados, porcentaje = _contar_estados(todos)
     casi_cnt = sum(1 for r in todos if r["casi_llego"])
@@ -773,9 +884,14 @@ def obtener_reporte(
     else:
         fuera_de_lista = []
 
+    minimo_fmt = formatear_minimo_considerado(minimo_efectivo)
     return {
         "fecha": f"{fecha:%d-%m-%Y}",
         "fecha_iso": f"{fecha:%Y-%m-%d}",
+        "dia_semana": nombre_dia_semana(fecha),
+        "minimo_considerado": minimo_efectivo,
+        "minimo_considerado_fmt": minimo_fmt,
+        "minimo_estimado": minimo_estimado,
         "resumen": {
             "total": total,
             "asistencias": asistencias,
@@ -784,6 +900,9 @@ def obtener_reporte(
             "porcentaje": porcentaje,
             "casi_llego": casi_cnt,
             "filtrados": len(filtrados),
+            "minimo_considerado": minimo_efectivo,
+            "minimo_considerado_fmt": minimo_fmt,
+            "minimo_estimado": minimo_estimado,
         },
         "registros": filtrados,
         "tiene_raw": ruta_raw is not None,
@@ -804,7 +923,7 @@ def actualizar_registro(fecha_str, correo, estado, observacion, base_dir="."):
     if not ruta_rep:
         raise FileNotFoundError(f"No existe reporte para la fecha {fecha:%d-%m-%Y}.")
 
-    enc, datos, cols = _leer_reporte_csv(ruta_rep)
+    enc, datos, cols, meta = _leer_reporte_con_meta(ruta_rep)
     if not enc or not cols:
         raise ValueError(f"El reporte '{ruta_rep}' está vacío o no tiene encabezados.")
     correo_obj = norm(correo)
@@ -828,8 +947,14 @@ def actualizar_registro(fecha_str, correo, estado, observacion, base_dir="."):
     if fila_encontrada is None:
         raise ValueError(f"No se encontró el correo '{correo}' en el reporte del {fecha:%d-%m-%Y}.")
 
-    escribir_csv_atomico(ruta_rep, [c.strip() for c in enc], datos)
-    return _extraer_registros_reporte([fila_encontrada], cols)[0]
+    escribir_csv_atomico(
+        ruta_rep,
+        [c.strip() for c in enc],
+        datos,
+        prefijo_filas=meta["prefijo_filas"],
+    )
+    minimo_ref = meta["minimo_minutos"] if meta["minimo_minutos"] is not None else MINUTOS_MINIMOS
+    return _extraer_registros_reporte([fila_encontrada], cols, minimo_ref=minimo_ref)[0]
 
 
 def _filtrar_reportes_rango(desde=None, hasta=None, base_dir="."):
@@ -984,6 +1109,7 @@ def historial_estudiante(correo, desde=None, hasta=None, base_dir="."):
                 historial.append({
                     "fecha": f"{fecha:%d-%m-%Y}",
                     "fecha_iso": f"{fecha:%Y-%m-%d}",
+                    "dia_semana": nombre_dia_semana(fecha),
                     "permanencia": reg["permanencia"],
                     "minutos": reg["minutos"],
                     "asistencia": reg["asistencia"],
@@ -1022,6 +1148,8 @@ def obtener_matriz(desde=None, hasta=None, q=None, base_dir="."):
         total, asistencias, faltas, justificados, porcentaje = _contar_estados(registros)
         tendencia.append({
             "fecha": fecha_str,
+            "dia_semana": nombre_dia_semana(fecha),
+            "dia_corto": nombre_dia_corto(fecha),
             "porcentaje": porcentaje,
             "asistencias": asistencias,
             "faltas": faltas,
@@ -1361,6 +1489,7 @@ def escanear_descargas(base_dir=".", downloads_dir=None, limite=15):
         archivos.append({
             "nombre": nombre,
             "fecha_detectada": f"{fecha:%d-%m-%Y}" if fecha else None,
+            "dia_semana_detectado": nombre_dia_semana(fecha) if fecha else None,
             "modificado": datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
             "tamano": tamano,
             "ya_procesado": ya_procesado,
