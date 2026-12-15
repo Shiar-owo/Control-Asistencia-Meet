@@ -1,0 +1,610 @@
+"""Pruebas unitarias e integración para asistencia.py y script_asistencia.py."""
+
+import csv
+import datetime
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import asistencia
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT_PATH = os.path.join(REPO_ROOT, "script_asistencia.py")
+
+
+def _escribir_csv(ruta, encabezados, filas, delimitador=","):
+    os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
+    with open(ruta, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f, delimiter=delimitador)
+        writer.writerow(encabezados)
+        writer.writerows(filas)
+
+
+def _bytes_csv(encabezados, filas, delimitador=","):
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=delimitador)
+    writer.writerow(encabezados)
+    writer.writerows(filas)
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def _leer_csv(ruta):
+    with open(ruta, newline="", encoding="utf-8-sig") as f:
+        return list(csv.reader(f))
+
+
+class TestFechasYDuraciones(unittest.TestCase):
+    """Pruebas unitarias de extracción de fechas, parse_duracion y fmt."""
+
+    def test_fecha_de_nombre_formatos(self):
+        self.assertEqual(
+            asistencia.fecha_de_nombre("Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"),
+            datetime.date(2026, 12, 8),
+        )
+        self.assertEqual(
+            asistencia.fecha_de_nombre("08-12-2026.csv"),
+            datetime.date(2026, 12, 8),
+        )
+        self.assertEqual(
+            asistencia.fecha_de_nombre("reporte_08-12-26.csv"),
+            datetime.date(2026, 12, 8),
+        )
+        self.assertEqual(
+            asistencia.fecha_de_nombre("/ruta/cualquiera/01-05-25.csv"),
+            datetime.date(2025, 5, 1),
+        )
+        self.assertIsNone(asistencia.fecha_de_nombre("informe_sin_fecha.csv"))
+        self.assertIsNone(asistencia.fecha_de_nombre("31-02-2026.csv"))
+
+    def test_parse_duracion_y_fmt(self):
+        self.assertAlmostEqual(asistencia.parse_duracion("02:15:00"), 135.0)
+        self.assertAlmostEqual(asistencia.parse_duracion("02:34:30"), 154.5)
+        self.assertAlmostEqual(asistencia.parse_duracion("2 h 40 min"), 160.0)
+        self.assertAlmostEqual(asistencia.parse_duracion("1 hr 5 min 30 s"), 65.5)
+        self.assertAlmostEqual(asistencia.parse_duracion("45 min"), 45.0)
+        self.assertAlmostEqual(asistencia.parse_duracion(""), 0.0)
+
+        self.assertEqual(asistencia.fmt(0), "0 h 00 min")
+        self.assertEqual(asistencia.fmt(155), "2 h 35 min")
+        self.assertEqual(asistencia.fmt(154.8), "2 h 35 min")
+        self.assertEqual(asistencia.fmt(65.5), "1 h 06 min")
+
+
+class BaseWorkspaceTest(unittest.TestCase):
+    """Clase base que prepara un directorio temporal aislado por prueba."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base_dir = self._tmp.name
+        self.enc_lista = ["Apellido", "Nombre", "Dirección de correo electrónico"]
+        # Nota: en lista.csv la columna "Nombre" tiene apellidos y "Apellido" tiene nombres.
+        self.participantes_base = [
+            ["José Luis", "Pérez Gómez", "jperez@ejemplo.test"],
+            ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test"],
+            ["Carlos Eduardo", "Ramírez Díaz", "cramirez@ejemplo.test"],
+            ["Ana María", "Torres Vega", "atorres@ejemplo.test"],
+        ]
+        _escribir_csv(
+            os.path.join(self.base_dir, "lista.csv"),
+            self.enc_lista,
+            self.participantes_base,
+        )
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+
+class TestIngestaYEvaluacion(BaseWorkspaceTest):
+    """Pruebas de ingesta, evaluación, casos límite, auditoría y reproceso."""
+
+    def test_ingestar_informe_por_defecto_reconexiones_y_archivos(self):
+        enc_meet = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+        filas_meet = [
+            # Exacto en el límite 155 min -> A
+            ["José", "Pérez", "JPEREZ@EJEMPLO.TEST", "2 h 35 min"],
+            # Reconexiones sumadas: 1 h 20 min + 1 h 15 min = 155 min -> A
+            ["Lucía", "Quispe", "lquispe@ejemplo.test", "1 h 20 min"],
+            ["Lucía", "Quispe", "lquispe@ejemplo.test", "01:15:00"],
+            # 150 min (< 155, >= 145) -> F con casi_llego=True
+            ["Carlos", "Ramírez", "cramirez@ejemplo.test", "2 h 30 min"],
+            # Ana María no aparece -> F "No aparece en la lista de Meet"
+        ]
+        contenido = _bytes_csv(enc_meet, filas_meet)
+        res = asistencia.ingestar_informe(
+            "Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv",
+            contenido,
+            base_dir=self.base_dir,
+        )
+
+        self.assertFalse(res["conflicto"])
+        self.assertEqual(res["fecha"], "08-12-2026")
+        self.assertEqual(res["archivo"], "08-12-2026.csv")
+
+        raw_esperado = os.path.join(self.base_dir, "raw", "08-12-2026.csv")
+        rep_esperado = os.path.join(self.base_dir, "reportes", "08-12-2026.csv")
+        self.assertTrue(os.path.isfile(raw_esperado))
+        self.assertTrue(os.path.isfile(rep_esperado))
+        self.assertEqual(res["raw_ruta"], raw_esperado)
+        self.assertEqual(res["reporte_ruta"], rep_esperado)
+
+        resumen = res["resumen"]
+        self.assertEqual(resumen["total"], 4)
+        self.assertEqual(resumen["asistencias"], 2)
+        self.assertEqual(resumen["faltas"], 2)
+        self.assertEqual(resumen["casi_llego"], 1)
+        self.assertEqual(resumen["minimo"], 155)
+
+        por_correo = {r["correo"]: r for r in res["registros"]}
+        self.assertEqual(por_correo["jperez@ejemplo.test"]["asistencia"], "A")
+        self.assertEqual(por_correo["jperez@ejemplo.test"]["observaciones"], "")
+        self.assertEqual(por_correo["lquispe@ejemplo.test"]["asistencia"], "A")
+        self.assertAlmostEqual(por_correo["lquispe@ejemplo.test"]["minutos"], 155.0)
+        self.assertEqual(por_correo["cramirez@ejemplo.test"]["asistencia"], "F")
+        self.assertTrue(por_correo["cramirez@ejemplo.test"]["casi_llego"])
+        self.assertIn("menos de 2 h 35 min", por_correo["cramirez@ejemplo.test"]["observaciones"])
+        self.assertEqual(por_correo["atorres@ejemplo.test"]["asistencia"], "F")
+        self.assertFalse(por_correo["atorres@ejemplo.test"]["casi_llego"])
+        self.assertEqual(por_correo["atorres@ejemplo.test"]["observaciones"], "No aparece en la lista de Meet")
+
+        # Verificar columnas y ordenamiento en reportes/08-12-2026.csv
+        filas_rep = _leer_csv(rep_esperado)
+        self.assertEqual(
+            filas_rep[0],
+            ["Apellido", "Nombre", "Dirección de correo electrónico", "Permanencia", "Asistencia", "Observaciones"],
+        )
+        # Ordenado por columna "Nombre" (apellidos): Pérez, Quispe, Ramírez, Torres
+        self.assertEqual([f[1] for f in filas_rep[1:]], ["Pérez Gómez", "Quispe Mamani", "Ramírez Díaz", "Torres Vega"])
+
+    def test_ingestar_umbral_personalizado_conflicto_sobrescribir_y_no_date(self):
+        enc_meet = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+        contenido = _bytes_csv(
+            enc_meet,
+            [["José", "Pérez", "jperez@ejemplo.test", "2 h 00 min"]],
+        )
+
+        # Error NO_DATE si el nombre no tiene fecha y no hay fecha_str
+        with self.assertRaises(ValueError) as ctx:
+            asistencia.ingestar_informe("asistencia_hoy.csv", contenido, base_dir=self.base_dir)
+        self.assertEqual(str(ctx.exception), "NO_DATE")
+
+        # Con fecha_str manual y minimo personalizado = 120 -> A
+        res = asistencia.ingestar_informe(
+            "asistencia_hoy.csv",
+            contenido,
+            minimo=120,
+            fecha_str="09-12-2026",
+            base_dir=self.base_dir,
+        )
+        self.assertFalse(res["conflicto"])
+        self.assertEqual(res["resumen"]["asistencias"], 1)
+        self.assertTrue(os.path.isfile(os.path.join(self.base_dir, "raw", "09-12-2026.csv")))
+        self.assertTrue(os.path.isfile(os.path.join(self.base_dir, "reportes", "09-12-2026.csv")))
+
+        # Conflicto sin sobrescribir
+        conflicto = asistencia.ingestar_informe(
+            "09-12-2026.csv",
+            contenido,
+            minimo=155,
+            sobrescribir=False,
+            base_dir=self.base_dir,
+        )
+        self.assertTrue(conflicto["conflicto"])
+        self.assertTrue(conflicto["raw_existe"])
+        self.assertTrue(conflicto["reporte_existe"])
+
+        # Con sobrescribir=True reemplaza y re-evalúa con el nuevo mínimo
+        nuevo = asistencia.ingestar_informe(
+            "09-12-2026.csv",
+            contenido,
+            minimo=155,
+            sobrescribir=True,
+            base_dir=self.base_dir,
+        )
+        self.assertFalse(nuevo["conflicto"])
+        self.assertEqual(nuevo["resumen"]["asistencias"], 0)
+        self.assertEqual(nuevo["resumen"]["faltas"], 4)
+
+    def test_casi_llego_y_fuera_de_lista_con_monitor_y_coincidencias(self):
+        enc_meet = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+        filas_meet = [
+            # Presente (no debe aparecer en posibles_coincidencias)
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"],
+            # En borde inferior de casi_llego (145 min) -> casi_llego=True
+            ["Carlos", "Ramírez", "cramirez@ejemplo.test", "2 h 25 min"],
+            # Debajo del margen (144 min) -> casi_llego=False
+            ["Lucía", "Quispe", "lquispe@ejemplo.test", "2 h 24 min"],
+            # Ausente en correo institucional (Ana María Torres Vega), entró con correo personal
+            ["Ana María", "Torres Vega", "ana.personal@ejemplo.test", "2 h 50 min"],
+            # Monitor fuera de lista
+            ["Monitor", "Aula 01", "monitor.aula@ejemplo.test", "3 h 00 min"],
+        ]
+        res = asistencia.ingestar_informe(
+            "10-12-2026.csv",
+            _bytes_csv(enc_meet, filas_meet),
+            base_dir=self.base_dir,
+        )
+
+        por_correo = {r["correo"]: r for r in res["registros"]}
+        self.assertTrue(por_correo["cramirez@ejemplo.test"]["casi_llego"])
+        self.assertFalse(por_correo["lquispe@ejemplo.test"]["casi_llego"])
+        self.assertFalse(por_correo["jperez@ejemplo.test"]["casi_llego"])
+
+        fuera = {f["correo"]: f for f in res["fuera_de_lista"]}
+        self.assertIn("monitor.aula@ejemplo.test", fuera)
+        self.assertTrue(fuera["monitor.aula@ejemplo.test"]["es_monitor"])
+
+        self.assertIn("ana.personal@ejemplo.test", fuera)
+        ana_fuera = fuera["ana.personal@ejemplo.test"]
+        self.assertFalse(ana_fuera["es_monitor"])
+        coinc = ana_fuera["posibles_coincidencias"]
+        self.assertTrue(len(coinc) >= 1)
+        self.assertEqual(coinc[0]["correo"], "atorres@ejemplo.test")
+        self.assertGreaterEqual(coinc[0]["puntaje"], 3)
+        # El presente jperez nunca debe ser sugerido como coincidencia ausente
+        self.assertNotIn("jperez@ejemplo.test", [c["correo"] for c in coinc])
+
+    def test_reprocesar_dia_con_nuevo_minimo(self):
+        enc_meet = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+        filas_meet = [
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 10 min"],  # 130 min
+            ["Lucía", "Quispe", "lquispe@ejemplo.test", "2 h 40 min"],  # 160 min
+        ]
+        res1 = asistencia.ingestar_informe(
+            "11-12-2026.csv",
+            _bytes_csv(enc_meet, filas_meet),
+            minimo=155,
+            base_dir=self.base_dir,
+        )
+        self.assertEqual(res1["resumen"]["asistencias"], 1)
+
+        res2 = asistencia.reprocesar_dia("11-12-2026", minimo=125, base_dir=self.base_dir)
+        self.assertEqual(res2["resumen"]["asistencias"], 2)
+        self.assertEqual(res2["resumen"]["faltas"], 2)
+        rep = asistencia.obtener_reporte("11-12-2026", base_dir=self.base_dir)
+        self.assertEqual(rep["resumen"]["asistencias"], 2)
+
+    def test_csv_punto_y_coma_tab_filas_incompletas_y_comillas_tardias(self):
+        # Delimitador ';' con filas incompletas y comillas escapadas "" después de los primeros 8192 bytes
+        for delim in (";", "\t"):
+            lineas = [f"Nombre{delim}Apellido{delim}Correo electrónico{delim}Duración"]
+            # Relleno > 9 KB sin comillas "" para que Sniffer no vea "" en la muestra inicial
+            for idx in range(180):
+                if idx % 2 == 0:
+                    lineas.append(f"Invitado{idx}{delim}Apellido{idx}")  # fila incompleta (2 cols)
+                else:
+                    lineas.append(f"Invitado{idx}{delim}Apellido{idx}{delim}inv{idx}@ejemplo.test{delim}10 min")
+            lineas.append(f'"José ""Pepe"""{delim}Pérez{delim}jperez@ejemplo.test{delim}2 h 40 min')
+            ruta_meet = os.path.join(self.base_dir, f"meet_{'sc' if delim == ';' else 'tab'}.csv")
+            with open(ruta_meet, "w", encoding="utf-8-sig", newline="") as f:
+                f.write("\n".join(lineas) + "\n")
+
+            det = asistencia.cargar_informe_detallado(ruta_meet)
+            self.assertIn("jperez@ejemplo.test", det)
+            self.assertAlmostEqual(det["jperez@ejemplo.test"]["minutos"], 160.0)
+            self.assertEqual(det["jperez@ejemplo.test"]["nombre"], 'José "Pepe"')
+
+    def test_colision_indices_de_columna_lanza_value_error(self):
+        # Informe de Meet con encabezado ambiguo en una sola columna
+        ruta_meet = os.path.join(self.base_dir, "meet_colision.csv")
+        _escribir_csv(ruta_meet, ["Correo y Duración"], [["jperez@ejemplo.test 2 h 40 min"]])
+        with self.assertRaises(ValueError):
+            asistencia.cargar_informe_detallado(ruta_meet)
+        self.assertFalse(asistencia._es_csv_meet_compatible(ruta_meet))
+
+        # lista.csv con encabezado que colisiona Nombre y Apellido en la misma columna
+        ruta_lista_mala = os.path.join(self.base_dir, "lista_mala.csv")
+        _escribir_csv(ruta_lista_mala, ["Nombre y Apellido", "Correo"], [["Pérez, José", "jperez@ejemplo.test"]])
+        with self.assertRaises(ValueError):
+            asistencia.cargar_participantes(ruta_lista_mala)
+
+        # Reporte con encabezado que colisiona Correo y Asistencia
+        ruta_rep_malo = os.path.join(self.base_dir, "reportes", "15-12-2026.csv")
+        _escribir_csv(ruta_rep_malo, ["Correo y Asistencia"], [["jperez@ejemplo.test A"]])
+        with self.assertRaises(ValueError):
+            asistencia.obtener_reporte("15-12-2026", base_dir=self.base_dir)
+
+    def test_ingestar_conflicto_con_historico_dd_mm_yy(self):
+        enc_meet = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+        contenido = _bytes_csv(enc_meet, [["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"]])
+
+        # Simular historial previo en formato corto DD-MM-YY.csv
+        _escribir_csv(
+            os.path.join(self.base_dir, "raw", "05-12-26.csv"),
+            enc_meet,
+            [["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"]],
+        )
+        res = asistencia.ingestar_informe(
+            "05-12-2026.csv",
+            contenido,
+            sobrescribir=False,
+            base_dir=self.base_dir,
+        )
+        self.assertTrue(res["conflicto"])
+        self.assertTrue(res["raw_existe"])
+        self.assertFalse(res["reporte_existe"])
+        self.assertFalse(os.path.isfile(os.path.join(self.base_dir, "raw", "05-12-2026.csv")))
+
+
+class TestConsultasYReportes(BaseWorkspaceTest):
+    """Pruebas de listar_dias, obtener_reporte, actualizar_registro, historial, matriz y consolidado."""
+
+    def _poblar_tres_dias(self):
+        enc_rep = ["Apellido", "Nombre", "Dirección de correo electrónico", "Permanencia", "Asistencia", "Observaciones"]
+        # Día 1: formato DD-MM-YY.csv (01-12-26.csv)
+        _escribir_csv(
+            os.path.join(self.base_dir, "reportes", "01-12-26.csv"),
+            enc_rep,
+            [
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "2 h 40 min", "A", ""],
+                ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test", "2 h 30 min", "F", "Estuvo 2 h 30 min, menos de 2 h 35 min"],
+                ["Carlos Eduardo", "Ramírez Díaz", "cramirez@ejemplo.test", "0 h 00 min", "F", "No aparece en la lista de Meet"],
+                ["Ana María", "Torres Vega", "atorres@ejemplo.test", "2 h 50 min", "A", ""],
+            ],
+        )
+        # Día 2: formato DD-MM-YYYY.csv (02-12-2026.csv)
+        _escribir_csv(
+            os.path.join(self.base_dir, "reportes", "02-12-2026.csv"),
+            enc_rep,
+            [
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "2 h 45 min", "A", ""],
+                ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test", "0 h 00 min", "F", "No aparece en la lista de Meet"],
+                ["Carlos Eduardo", "Ramírez Díaz", "cramirez@ejemplo.test", "0 h 00 min", "F", "No aparece en la lista de Meet"],
+                ["Ana María", "Torres Vega", "atorres@ejemplo.test", "2 h 40 min", "A", ""],
+            ],
+        )
+        # Día 3: formato DD-MM-YYYY.csv (03-12-2026.csv)
+        _escribir_csv(
+            os.path.join(self.base_dir, "reportes", "03-12-2026.csv"),
+            enc_rep,
+            [
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "2 h 35 min", "A", ""],
+                ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test", "2 h 40 min", "A", ""],
+                ["Carlos Eduardo", "Ramírez Díaz", "cramirez@ejemplo.test", "0 h 00 min", "F", "No aparece en la lista de Meet"],
+                ["Ana María", "Torres Vega", "atorres@ejemplo.test", "0 h 00 min", "J", "Justificación médica"],
+            ],
+        )
+        # Archivos que listar_dias debe ignorar
+        _escribir_csv(os.path.join(self.base_dir, "reportes", ".~lock.02-12-2026.csv#"), ["x"], [["y"]])
+        _escribir_csv(os.path.join(self.base_dir, "reportes", "consolidado_01-12-2026_a_03-12-2026.csv"), ["x"], [["y"]])
+
+    def test_listar_dias_ignora_lock_y_consolidado(self):
+        self._poblar_tres_dias()
+        dias = asistencia.listar_dias(base_dir=self.base_dir)
+        self.assertEqual([d["fecha"] for d in dias], ["01-12-2026", "02-12-2026", "03-12-2026"])
+        self.assertEqual(dias[0]["archivo"], "01-12-26.csv")
+        self.assertEqual(dias[1]["archivo"], "02-12-2026.csv")
+        self.assertEqual(dias[2]["justificados"], 1)
+
+    def test_obtener_reporte_filtros_y_actualizar_registro(self):
+        self._poblar_tres_dias()
+
+        # Filtro estado CASI en día 1 (Lucía con 2 h 30 min)
+        rep_casi = asistencia.obtener_reporte("01-12-2026", estado="CASI", base_dir=self.base_dir)
+        self.assertEqual(len(rep_casi["registros"]), 1)
+        self.assertEqual(rep_casi["registros"][0]["correo"], "lquispe@ejemplo.test")
+
+        # Filtro estado J en día 3 + búsqueda q sin tildes
+        rep_j = asistencia.obtener_reporte("03-12-2026", estado="J", q="medica", base_dir=self.base_dir)
+        self.assertEqual(len(rep_j["registros"]), 1)
+        self.assertEqual(rep_j["registros"][0]["correo"], "atorres@ejemplo.test")
+
+        # Búsqueda q sin tildes sobre nombre ("jose" -> "José Luis")
+        rep_q = asistencia.obtener_reporte("03-12-2026", q="jose", base_dir=self.base_dir)
+        self.assertEqual(len(rep_q["registros"]), 1)
+        self.assertEqual(rep_q["registros"][0]["correo"], "jperez@ejemplo.test")
+
+        # Filtros A y F
+        self.assertEqual(len(asistencia.obtener_reporte("03-12-2026", estado="A", base_dir=self.base_dir)["registros"]), 2)
+        self.assertEqual(len(asistencia.obtener_reporte("03-12-2026", estado="F", base_dir=self.base_dir)["registros"]), 1)
+
+        # Actualizar registro de Lucía en día 2 a J
+        actualizado = asistencia.actualizar_registro(
+            "02-12-2026",
+            "lquispe@ejemplo.test",
+            "J",
+            "Permiso académico",
+            base_dir=self.base_dir,
+        )
+        self.assertEqual(actualizado["asistencia"], "J")
+        self.assertEqual(actualizado["observaciones"], "Permiso académico")
+
+        rep_dia2 = asistencia.obtener_reporte("02-12-2026", estado="J", base_dir=self.base_dir)
+        self.assertEqual(len(rep_dia2["registros"]), 1)
+        self.assertEqual(rep_dia2["resumen"]["justificados"], 1)
+
+    def test_actualizar_registro_reporte_vacio_lanza_value_error(self):
+        ruta_vacio = os.path.join(self.base_dir, "reportes", "16-12-2026.csv")
+        os.makedirs(os.path.dirname(ruta_vacio), exist_ok=True)
+        with open(ruta_vacio, "w", encoding="utf-8-sig") as f:
+            f.write("\n  \n")
+
+        with self.assertRaises(ValueError):
+            asistencia.actualizar_registro(
+                "16-12-2026",
+                "jperez@ejemplo.test",
+                "J",
+                "Permiso",
+                base_dir=self.base_dir,
+            )
+
+    def test_consultar_estudiantes_historial_matriz_y_consolidado(self):
+        self._poblar_tres_dias()
+
+        cons = asistencia.consultar_estudiantes(base_dir=self.base_dir)
+        self.assertEqual(cons["dias_analizados"], 3)
+        por_correo = {e["correo"]: e for e in cons["estudiantes"]}
+
+        # Carlos faltó los 3 días seguidos
+        carlos = por_correo["cramirez@ejemplo.test"]
+        self.assertEqual(carlos["faltas"], 3)
+        self.assertEqual(carlos["racha_faltas_actual"], 3)
+        self.assertEqual(carlos["racha_faltas_max"], 3)
+        self.assertTrue(carlos["alerta_faltas"])
+
+        # Lucía faltó día 1 y 2, asistió día 3 -> racha_actual=0, racha_max=2
+        lucia = por_correo["lquispe@ejemplo.test"]
+        self.assertEqual(lucia["faltas"], 2)
+        self.assertEqual(lucia["racha_faltas_actual"], 0)
+        self.assertEqual(lucia["racha_faltas_max"], 2)
+
+        # Filtro min_consecutivas=3 devuelve solo a Carlos
+        filtrados = asistencia.consultar_estudiantes(min_consecutivas=3, base_dir=self.base_dir)
+        self.assertEqual([e["correo"] for e in filtrados["estudiantes"]], ["cramirez@ejemplo.test"])
+
+        # Historial de Ana María
+        hist = asistencia.historial_estudiante("atorres@ejemplo.test", base_dir=self.base_dir)
+        self.assertEqual([h["asistencia"] for h in hist["historial"]], ["A", "A", "J"])
+
+        # Matriz
+        matriz = asistencia.obtener_matriz(base_dir=self.base_dir)
+        self.assertEqual(matriz["fechas"], ["01-12-2026", "02-12-2026", "03-12-2026"])
+        self.assertEqual(len(matriz["tendencia"]), 3)
+        self.assertEqual(len(matriz["filas"]), 4)
+
+        # Exportar consolidado
+        ruta_cons = asistencia.exportar_consolidado(base_dir=self.base_dir)
+        self.assertTrue(os.path.isfile(ruta_cons))
+        self.assertTrue(os.path.basename(ruta_cons).startswith("consolidado_01-12-2026_a_03-12-2026"))
+        filas_cons = _leer_csv(ruta_cons)
+        self.assertIn("Racha Faltas Max", filas_cons[0])
+        self.assertEqual(len(filas_cons), 5)  # encabezado + 4 estudiantes
+
+        # listar_dias sigue ignorando el consolidado recién creado
+        self.assertEqual(len(asistencia.listar_dias(base_dir=self.base_dir)), 3)
+
+
+class TestListaParticipantes(BaseWorkspaceTest):
+    """Pruebas CRUD sobre lista.csv con respaldos en .backups/ y validaciones."""
+
+    def test_agregar_editar_eliminar_y_respaldos(self):
+        # Agregar participante nuevo
+        agregado = asistencia.agregar_participante(
+            "Fernández Cruz",
+            "Mateo",
+            "mfernandez@ejemplo.test",
+            base_dir=self.base_dir,
+        )
+        self.assertEqual(agregado["correo"], "mfernandez@ejemplo.test")
+        backups_dir = os.path.join(self.base_dir, ".backups")
+        self.assertTrue(os.path.isdir(backups_dir))
+        self.assertEqual(len(os.listdir(backups_dir)), 1)
+
+        # Duplicado (case/whitespace insensitive) -> ValueError
+        with self.assertRaises(ValueError):
+            asistencia.agregar_participante(
+                "Fernández Cruz",
+                "Mateo",
+                "MFERNANDEZ@EJEMPLO.TEST",
+                base_dir=self.base_dir,
+            )
+
+        # Editar participante cambiando correo
+        editado = asistencia.editar_participante(
+            "mfernandez@ejemplo.test",
+            "Fernández Vega",
+            "Mateo Andrés",
+            "mfernandez.nuevo@ejemplo.test",
+            base_dir=self.base_dir,
+        )
+        self.assertEqual(editado["correo"], "mfernandez.nuevo@ejemplo.test")
+        self.assertEqual(len(os.listdir(backups_dir)), 2)
+
+        # No permitir editar al correo de otro participante existente
+        with self.assertRaises(ValueError):
+            asistencia.editar_participante(
+                "mfernandez.nuevo@ejemplo.test",
+                "Fernández Vega",
+                "Mateo Andrés",
+                "jperez@ejemplo.test",
+                base_dir=self.base_dir,
+            )
+
+        # Eliminar participante
+        eliminado = asistencia.eliminar_participante("mfernandez.nuevo@ejemplo.test", base_dir=self.base_dir)
+        self.assertEqual(eliminado["apellidos"], "Fernández Vega")
+        self.assertEqual(len(os.listdir(backups_dir)), 3)
+
+        # Verificar que ya no está en lista.csv
+        correos = [p["correo"] for p in asistencia.listar_participantes(base_dir=self.base_dir)]
+        self.assertNotIn("mfernandez.nuevo@ejemplo.test", correos)
+
+
+class TestDescargasYCLI(BaseWorkspaceTest):
+    """Pruebas de escanear_descargas() y ejecución CLI de script_asistencia.py."""
+
+    def test_escanear_descargas_simulada(self):
+        # Simular un reporte ya procesado para 08-12-2026
+        _escribir_csv(
+            os.path.join(self.base_dir, "reportes", "08-12-2026.csv"),
+            ["Apellido", "Nombre", "Correo", "Permanencia", "Asistencia", "Observaciones"],
+            [["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min", "A", ""]],
+        )
+
+        with tempfile.TemporaryDirectory() as dl_dir:
+            f_procesado = os.path.join(dl_dir, "Informe de asistencia (2026-12-08 10:00).csv")
+            f_pendiente = os.path.join(dl_dir, "12-12-2026.csv")
+            f_sin_fecha = os.path.join(dl_dir, "meet_export.csv")
+            f_invalido = os.path.join(dl_dir, "otro_sin_fecha.csv")
+            f_oculto = os.path.join(dl_dir, ".oculto.csv")
+
+            _escribir_csv(f_procesado, ["Correo electrónico", "Duración"], [["jperez@ejemplo.test", "2 h 40 min"]])
+            _escribir_csv(f_pendiente, ["Email", "Duration"], [["lquispe@ejemplo.test", "2 h 40 min"]])
+            _escribir_csv(f_sin_fecha, ["Correo", "Tiempo"], [["cramirez@ejemplo.test", "2 h 40 min"]])
+            _escribir_csv(f_invalido, ["ColA", "ColB"], [["1", "2"]])
+            _escribir_csv(f_oculto, ["Correo", "Duración"], [["a@ejemplo.test", "1 h"]])
+
+            # Ajustar mtimes para orden determinista (pendiente más reciente)
+            ahora = time.time()
+            os.utime(f_sin_fecha, (ahora - 30, ahora - 30))
+            os.utime(f_procesado, (ahora - 20, ahora - 20))
+            os.utime(f_pendiente, (ahora - 10, ahora - 10))
+
+            res = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl_dir)
+            nombres = [a["nombre"] for a in res["archivos"]]
+            self.assertEqual(
+                nombres,
+                ["12-12-2026.csv", "Informe de asistencia (2026-12-08 10:00).csv", "meet_export.csv"],
+            )
+            por_nombre = {a["nombre"]: a for a in res["archivos"]}
+            self.assertFalse(por_nombre["12-12-2026.csv"]["ya_procesado"])
+            self.assertEqual(por_nombre["12-12-2026.csv"]["fecha_detectada"], "12-12-2026")
+            self.assertTrue(por_nombre["Informe de asistencia (2026-12-08 10:00).csv"]["ya_procesado"])
+            self.assertIsNone(por_nombre["meet_export.csv"]["fecha_detectada"])
+
+    def test_cli_script_asistencia_subprocess(self):
+        raw_informe = os.path.join(self.base_dir, "raw", "14-12-2026.csv")
+        _escribir_csv(
+            raw_informe,
+            ["Nombre", "Apellido", "Correo electrónico", "Duración"],
+            [
+                ["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"],
+                ["Lucía", "Quispe", "lquispe@ejemplo.test", "2 h 10 min"],
+            ],
+        )
+
+        proc = subprocess.run(
+            [sys.executable, SCRIPT_PATH, "lista.csv", "14-12-2026.csv"],
+            cwd=self.base_dir,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("4 participantes: 1 con A, 3 con F", proc.stdout)
+
+        salida = os.path.join(self.base_dir, "reportes", "14-12-2026.csv")
+        self.assertTrue(os.path.isfile(salida))
+        filas = _leer_csv(salida)
+        self.assertEqual(len(filas), 5)  # encabezado + 4 participantes
+        estados = {f[2]: f[4] for f in filas[1:]}
+        self.assertEqual(estados["jperez@ejemplo.test"], "A")
+        self.assertEqual(estados["lquispe@ejemplo.test"], "F")
+
+
+if __name__ == "__main__":
+    unittest.main()
