@@ -131,6 +131,8 @@ class TestAppIntegracion(unittest.TestCase):
             ("/styles.css", "text/css; charset=utf-8"),
             ("/app.js", "application/javascript; charset=utf-8"),
             ("/logo.svg", "image/svg+xml; charset=utf-8"),
+            ("/favicon.png", "image/png"),
+            ("/favicon.ico", "image/x-icon"),
         ]
         for ruta, content_type_esperado in esperados:
             with self.subTest(ruta=ruta):
