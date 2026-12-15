@@ -8,7 +8,10 @@ reportes/*
 
 # Archivos de ejemplo (datos ficticios)
 !raw/01-12-2026.csv
-!reportes/01-12-26.csv
+!reportes/01-12-2026.csv
+
+# Respaldos locales
+.backups/
 
 # Python
 __pycache__/
