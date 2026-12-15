@@ -4,79 +4,127 @@ Guía de referencia para agentes y colaboradores que trabajen en este repositori
 
 ## 1. Propósito del proyecto
 
-Mini-sistema CLI en Python (`script_asistencia.py`) para evaluar la asistencia a reuniones de Google Meet (CEPRUNSA).
+Sistema local en Python para evaluar y gestionar la asistencia a reuniones de Google Meet (CEPRUNSA).
 
-Recibe una lista base de participantes (`lista.csv`) y el informe diario de asistencia de Google Meet (`raw/DD-MM-YYYY.csv`), y genera un reporte CSV en `reportes/DD-MM-YY.csv` marcando a cada persona con **`A`** (asistencia) o **`F`** (falta) según un tiempo mínimo de permanencia (`--minimo`, por defecto `155` minutos = `2 h 35 min`).
+Combina una lista base de participantes (`lista.csv`) con los informes diarios de asistencia de Google Meet (`raw/DD-MM-YYYY.csv`) y genera reportes CSV en `reportes/DD-MM-YYYY.csv` marcando cada registro con **`A`** (asistencia), **`F`** (falta) o **`J`** (justificado en ediciones posteriores), según un tiempo mínimo de permanencia por defecto de **`155` minutos (`2 h 35 min`)**.
+
+El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
+- **Interfaz web local** (`app.py` + `web/` + `iniciar.sh`): servidor HTTP en `127.0.0.1:8000` con API REST JSON, carga de archivos (individual, por lotes o desde Descargas), consultas por día/estudiante/matriz, gráfica SVG, auditoría de correos fuera de lista, edición/justificaciones, reprocesamiento, exportación consolidada y gestión de `lista.csv` con respaldos.
+- **CLI** (`script_asistencia.py`): ejecuta la evaluación puntual de un informe desde terminal delegando en `asistencia.py`.
 
 ## 2. Entorno y dependencias
 
 - **Python**: 3.7 o superior.
-- **Dependencias**: solo biblioteca estándar (`argparse`, `csv`, `datetime`, `os`, `re`, `sys`, `unicodedata`).
+- **Dependencias**: cero dependencias externas. Solo biblioteca estándar de Python (`argparse`, `base64`, `binascii`, `csv`, `datetime`, `http.server`, `json`, `os`, `platform`, `re`, `shutil`, `subprocess`, `sys`, `tempfile`, `threading`, `unicodedata`, `unittest`, `urllib.parse`, `webbrowser`) y HTML/CSS/JS vanilla en `web/`.
 - Mantener cero dependencias externas salvo petición explícita del usuario.
 
 ## 3. Estructura del proyecto
 
 ```text
 .
-├── script_asistencia.py   # Lógica completa (normalización, CSV, duraciones, evaluación y salida)
+├── asistencia.py          # Núcleo de lógica, parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y escaneo de Descargas
+├── script_asistencia.py   # CLI que delega en asistencia.py
+├── app.py                 # Servidor web local (127.0.0.1:8000) + API REST JSON + apertura directa con xdg-open/open/os.startfile
+├── iniciar.sh             # Lanzador rápido de la interfaz web (ejecuta python3 app.py "$@")
+├── web/                   # Interfaz web estática sin dependencias
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+├── tests/                 # Suite de pruebas automatizadas (unittest)
+│   ├── __init__.py
+│   ├── test_asistencia.py
+│   └── test_app.py
 ├── lista.csv              # Lista base de participantes (puede estar en raíz o en raw/)
 ├── raw/                   # Informes de entrada de Google Meet (DD-MM-YYYY.csv)
-├── reportes/              # Reportes generados (DD-MM-YY.csv); se crea automáticamente si no existe
+├── reportes/              # Reportes generados (DD-MM-YYYY.csv y consolidado_*.csv); se crea automáticamente si no existe
+├── .backups/              # Respaldos automáticos de lista.csv generados al editarla; ignorada por git
 ├── command.txt            # Comando de referencia rápida
-└── README.md              # Documentación para uso diario
+├── README.md              # Documentación para uso diario
+└── AGENTS.md              # Esta guía técnica
 ```
 
-Nota sobre rutas de entrada: `ruta_entrada()` busca cada archivo primero en `raw/<nombre>`, luego en `raw/<nombre>.csv` y finalmente en `<nombre>` tal cual (por eso `lista.csv` funciona tanto en la raíz como dentro de `raw/`).
+Nota sobre rutas de entrada: `ruta_entrada()` busca cada archivo en ruta absoluta (si aplica), `raw/<nombre>`, `raw/<nombre>.csv` y `<nombre>` relativo a `base_dir`. `ruta_lista()` busca `lista.csv` en `base_dir` o en `base_dir/raw/`.
 
-## 4. Cómo ejecutar
+## 4. Cómo ejecutar y probar
 
 Desde la raíz del repositorio:
 
 ```bash
-# Uso estándar (mínimo por defecto: 155 min / 2 h 35 min)
+# Iniciar la interfaz web local (por defecto http://127.0.0.1:8000)
+./iniciar.sh
+# o directamente:
+python3 app.py
+python3 app.py --host 127.0.0.1 --puerto 8080 --no-browser
+
+# Ejecutar el CLI (mínimo por defecto: 155 min / 2 h 35 min)
 python3 script_asistencia.py lista.csv 01-12-2026.csv
+python3 script_asistencia.py lista.csv 01-12-2026 --minimo 150
 
-# También acepta el nombre sin extensión .csv o ruta explícita (p. ej. raw/01-12-2026.csv)
-python3 script_asistencia.py lista.csv 01-12-2026
-
-# Umbral personalizado en minutos
-python3 script_asistencia.py lista.csv 01-12-2026.csv --minimo 150
+# Ejecutar la suite de pruebas automatizadas
+python3 -m unittest discover -s tests -v
 ```
+
+Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), `--no-browser`, `--base-dir` (defecto `.`) y `--downloads-dir` (carpeta de descargas personalizada).
 
 ## 5. Reglas de negocio y contrato de datos (invariantes)
 
 - **Cruce solo por correo**: la comparación se hace únicamente por correo electrónico normalizado con `norm()` (normalización NFKD sin diacríticos, espacios colapsados y minúsculas). Nunca cruzar por nombre.
-- **Suma de reconexiones**: si un correo aparece múltiples veces en el informe de Meet, `cargar_informe()` suma todas sus duraciones.
-- **Universo cerrado**: solo se evalúan las personas presentes en `lista.csv`. Los correos del informe de Meet que no estén en la lista (monitores, invitados, etc.) se ignoran.
-- **Clasificación**:
+- **Suma de reconexiones**: si un correo aparece múltiples veces en el informe de Meet, `cargar_informe_detallado()` / `cargar_informe()` suma todas sus duraciones y cuenta las conexiones.
+- **Universo cerrado**: solo se evalúan las personas presentes en `lista.csv`. Los correos del informe de Meet que no estén en la lista no entran en `reportes/DD-MM-YYYY.csv`; se reportan aparte en `fuera_de_lista` (con detección heurística de `"monitor"` y hasta 3 posibles coincidencias por tokens de nombre/apellido contra los ausentes `F`).
+- **Clasificación y estados válidos (`ESTADOS_VALIDOS = ("A", "F", "J")`)**:
   - No aparece en el informe de Meet → `F`, permanencia `0 h 00 min`, observación `"No aparece en la lista de Meet"`.
-  - Aparece con `minutos < --minimo` → `F`, observación `"Estuvo <permanencia>, menos de <minimo>"`.
-  - Aparece con `minutos >= --minimo` → `A`, observación vacía `""`.
+  - Aparece con `minutos < minimo` → `F`, observación `"Estuvo <permanencia>, menos de <minimo>"`.
+  - Aparece con `minutos >= minimo` → `A`, observación vacía `""`.
+  - Edición puntual desde la UI/API (`actualizar_registro()`): permite fijar `A`, `F` o `J` (justificado) y su observación asociada sobre un reporte ya generado.
+  - Umbral por defecto: `MINUTOS_MINIMOS = 155` (`2 h 35 min`).
+  - Casos límite ("casi llegó"): `MARGEN_CASI_MINUTOS = 10`; marca `F` con `(minimo - margen_casi) <= minutos < minimo` (excluyendo ausentes que no aparecen en Meet).
 - **Columnas `Nombre` y `Apellido` invertidas en `lista.csv`**: en los datos de entrada, la columna `Nombre` contiene los apellidos y `Apellido` contiene los nombres. El reporte de salida conserva exactamente las columnas de `lista.csv` en su orden original, agrega `Permanencia`, `Asistencia` y `Observaciones` al final, y ordena las filas por `(norm(Nombre), norm(Apellido))`.
-- **Parsing flexible de CSV y duraciones**:
+- **Formato unificado de archivos y compatibilidad histórica**:
+  - Los nuevos archivos guardados por ingesta, reprocesamiento o CLI usan el nombre canónico `DD-MM-YYYY.csv` tanto en `raw/` como en `reportes/`.
+  - `fecha_de_nombre()` y `parse_fecha_str()` soportan `DD-MM-YYYY`, `YYYY-MM-DD` (incluyendo nombres exportados por Meet como `"Informe de asistencia a ... (2026-12-08 15:39).csv"`) y `DD-MM-YY`.
+  - En lectura (`_descubrir_reportes()`, `buscar_raw_por_fecha()`, `buscar_reporte_por_fecha()`), se soportan reportes históricos `DD-MM-YY.csv` dando prioridad a `DD-MM-YYYY.csv` cuando ambos existen para la misma fecha.
+  - `_descubrir_reportes()` ignora archivos ocultos (`.`), archivos de bloqueo de LibreOffice (`.~lock.*`), `.gitkeep` y exportaciones consolidadas (`consolidado_*.csv`).
+- **Parsing flexible y escritura atómica de CSV**:
   - Lectura y escritura con codificación `utf-8-sig` (BOM para compatibilidad con Excel y LibreOffice).
-  - Delimitador autodetectado entre `,`, `;` y `\t` mediante `csv.Sniffer` (con respaldo `csv.excel`).
-  - Columnas detectadas por palabras clave normalizadas (`primera_columna()`), sin importar el orden:
-    - Informe de Meet: correo (`correo`, `email`, `e-mail`) y duración (`duracion`, `duration`, `tiempo`).
+  - Delimitador autodetectado entre `,`, `;` y `\t` mediante `_detectar_dialecto()` (`csv.Sniffer` con conteo de respaldo fuera de comillas).
+  - Columnas detectadas por palabras clave normalizadas (`_resolver_columnas()` / `primera_columna()` sin reutilizar índices), sin importar el orden:
+    - Informe de Meet: `correo` (`correo`, `email`, `e-mail`), `duracion`/`duration`/`tiempo`, y opcionalmente `nombre`/`first name` y `apellido`/`last name`.
     - Lista base: `nombre`, `apellido` y correo (`correo`, `email`, `e-mail`).
   - `parse_duracion()` soporta formato `HH:MM:SS` (ej. `02:15:00`) y texto (ej. `2 h 40 min`, `1 hr 5 min 30 s`, `45 min`).
-- **Nombrado del archivo de salida**: `ruta_salida()` extrae la fecha `DD-MM-YYYY` (o `YYYY-MM-DD` como respaldo) del nombre del archivo de Meet y guarda en `reportes/DD-MM-YY.csv` (sobrescribiendo si ya existe). Si no detecta fecha, imprime un aviso y usa la fecha actual.
+  - Toda escritura a disco (`escribir_csv_atomico()`, `_escribir_bytes_atomico()`) usa archivos temporales en el mismo directorio y `os.replace()`.
+- **Alertas, consolidado y respaldos**:
+  - `consultar_estudiantes()` marca `alerta_faltas = True` cuando `racha_faltas_actual >= 2` o `faltas >= 3`.
+  - `exportar_consolidado()` escribe `reportes/consolidado_<desde>_a_<hasta>.csv` con totales, rachas y matriz por fecha.
+  - Toda modificación de `lista.csv` (`agregar_participante()`, `editar_participante()`, `eliminar_participante()`) llama primero a `respaldar_lista()`, guardando una copia en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
 
-## 6. Convenciones de código y mantenimiento
+## 6. Arquitectura del servidor web (`app.py` y `web/`)
 
-- Código, comentarios, mensajes CLI, encabezados CSV y documentación en **español**.
-- Mantener la arquitectura simple y autocontenida en `script_asistencia.py`, salvo que un crecimiento futuro justifique modularizar.
-- Si se modifican argumentos CLI, formato de columnas o reglas de asistencia, actualizar en conjunto `README.md` y el docstring de `script_asistencia.py`.
+- `app.py` usa `ThreadingHTTPServer` (`ServidorAsistencia`) y `ManejadorAsistencia`:
+  - Estáticos: `GET /`, `GET /styles.css`, `GET /app.js` (servidos desde `web/` con `Cache-Control: no-store`).
+  - Endpoints `GET`: `/api/config`, `/api/descargas`, `/api/dias`, `/api/reporte`, `/api/estudiantes`, `/api/estudiante`, `/api/matriz`, `/api/lista`.
+  - Endpoints `POST`: `/api/procesar` (acepta archivos en base64 o nombres en `desde_descargas`), `/api/reprocesar`, `/api/consolidado/abrir`, `/api/lista`, `/api/abrir` (`reporte`, `raw`, `carpeta_reportes`, `carpeta_raw`), `/api/apagar`.
+  - Endpoints `PUT` / `PATCH` / `DELETE`: `PUT /api/lista`, `PATCH /api/reporte/registro`, `DELETE /api/lista`.
+- **Seguridad y apertura local**:
+  - Límite de cuerpo JSON: `MAX_BODY_BYTES = 20 * 1024 * 1024` (20 MB).
+  - Validación estricta contra path traversal y escapes por symlinks (`_validar_sin_traversal_nombre()`, `_esta_dentro()` con `os.path.realpath()` y `os.path.commonpath()`).
+  - `log_message()` silenciado para no exponer correos electrónicos en logs HTTP.
+  - `abrir_en_sistema()` usa `os.startfile` (Windows), `open` (macOS) o `xdg-open` (Linux) sin descargar copias duplicadas.
 
-## 7. Privacidad (PII) y pruebas seguras
+## 7. Convenciones de código y mantenimiento
 
-- `lista.csv`, `raw/*.csv` y `reportes/*.csv` contienen nombres y correos electrónicos reales de estudiantes.
-- **Nunca** copiar nombres ni correos reales en código, tests, documentación, ejemplos ni mensajes de commit; usar siempre datos ficticios.
-- No modificar `.gitignore` para exponer archivos reales de `raw/` o `reportes/`.
-- No existe una suite de tests automatizada por ahora. Al probar cambios sobre `script_asistencia.py`, **no sobrescribir reportes reales en `reportes/`**: ejecutar las pruebas desde un directorio temporal (p. ej. `/tmp/...`) con CSVs ficticios, ya que `ruta_entrada()` y `ruta_salida()` operan sobre `raw/` y `reportes/` relativos al directorio de trabajo actual (`cwd`).
+- Código, comentarios, mensajes CLI/HTTP, encabezados CSV, UI y documentación en **español**.
+- Mantener la separación actual: lógica de dominio en `asistencia.py`, servidor HTTP en `app.py`, CLI delgado en `script_asistencia.py` y frontend vanilla en `web/`.
+- Si se modifican argumentos CLI, endpoints HTTP, formato de columnas o reglas de asistencia, actualizar en conjunto `README.md`, `AGENTS.md`, el docstring de `script_asistencia.py` y las pruebas en `tests/`.
+
+## 8. Privacidad (PII) y pruebas seguras
+
+- `lista.csv`, `raw/*.csv`, `reportes/*.csv` y `.backups/*.csv` contienen nombres y correos electrónicos reales de estudiantes.
+- **Nunca** leer ni copiar nombres o correos reales en código, tests, documentación, ejemplos ni mensajes de commit; usar siempre datos ficticios.
+- No modificar `.gitignore` para exponer archivos reales de `raw/`, `reportes/` o `.backups/` (solo permanecen en el repo los archivos de ejemplo ficticios permitidos explícitamente).
+- Al probar cambios manualmente o mediante la suite automatizada, **no sobrescribir datos reales**: `tests/test_asistencia.py` y `tests/test_app.py` operan sobre `tempfile.TemporaryDirectory()` y mocks de sistema (`abrir_en_sistema`). Cualquier prueba manual adicional con CLI o `app.py` debe usar un `--base-dir` o directorio temporal aislado.
 - No eliminar archivos de bloqueo de LibreOffice (`.~lock.*.csv#`) si el usuario tiene reportes abiertos.
 
-## 8. Puntos de atención técnicos
+## 9. Puntos de atención técnicos
 
 - `parse_duracion()` devuelve `float` (los segundos suman `s / 60`), mientras que `fmt()` redondea al minuto más cercano (`int(round(minutos))`). Un valor como `154.8` min se evalúa como `F` (`< 155`) pero se muestra como `2 h 35 min`; tener en cuenta este caso borde si se modifica la comparación o el formateo.
-- `ruta_entrada()` y `ruta_salida()` dependen del `cwd`: el script debe ejecutarse desde el directorio raíz del proyecto (o desde la carpeta temporal donde existan `raw/` y `reportes/`).
+- En el CLI (`script_asistencia.py`), `ruta_entrada()` y `ruta_salida()` operan por defecto sobre `base_dir="."` (el `cwd`), mientras que en `app.py` puede especificarse con `--base-dir`.

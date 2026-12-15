@@ -1,84 +1,151 @@
-# Control de asistencia con Google Meet
+# Control de asistencia con Google Meet (CEPRUNSA)
 
-Script que toma el informe de asistencia de Google Meet y una lista de participantes, y marca a cada persona con **A** (asistencia) o **F** (falta) según el tiempo que permaneció en la reunión.
-
-## Regla de asistencia
-
-La comparación se hace **solo por correo electrónico** (sin distinguir mayúsculas):
-
-| Situación | Resultado |
-|---|---|
-| El correo no aparece en el informe de Meet | **F** |
-| Aparece, pero con menos de 2 h 35 min | **F** |
-| Aparece con 2 h 35 min o más | **A** |
-
-- Si una persona entró y salió varias veces, se **suman** todos sus tiempos.
-- Solo se consideran los participantes de la lista. Los correos del informe de Meet que no estén en la lista se ignoran.
+Aplicación web local y herramienta CLI en Python para evaluar la asistencia a reuniones de Google Meet a partir de una lista base de participantes (`lista.csv`) y los informes diarios de asistencia de Meet.
 
 ## Requisitos
 
-- Python 3.7 o superior
-- No necesita instalar librerías externas
+- **Python 3.7 o superior**
+- **Cero dependencias externas**: utiliza únicamente la biblioteca estándar de Python y archivos estáticos HTML/CSS/JS locales.
 
-## Estructura de carpetas
+## Regla de asistencia
 
-```
+La comparación se hace **únicamente por correo electrónico** normalizado (sin distinguir mayúsculas, tildes ni espacios extra):
+
+| Situación | Estado | Observaciones |
+|---|---|---|
+| El correo no aparece en el informe de Meet | **F** | `No aparece en la lista de Meet` |
+| Aparece, pero con menos del mínimo (por defecto **2 h 35 min** / `155` min) | **F** | `Estuvo <permanencia>, menos de <minimo>` |
+| Aparece con el mínimo o más | **A** | *(vacía)* |
+| Modificado o justificado manualmente desde la interfaz web | **A**, **F** o **J** | Según la observación registrada |
+
+- Si una persona entró y salió varias veces durante la reunión, se **suman** todas sus conexiones.
+- Solo se evalúan las personas presentes en `lista.csv`. Los correos del informe de Meet que no estén en la lista (monitores, invitados o estudiantes con otro correo) se muestran aparte en la sección de auditoría (*fuera de lista*), sin alterar la lista oficial.
+- El tiempo mínimo es configurable tanto en la interfaz web (horas y minutos) como en el CLI (`--minimo`), manteniendo **`155` minutos (`2 h 35 min`)** por defecto.
+
+## Estructura del proyecto
+
+```text
 .
-├── script_asistencia.py
-├── raw/
-│   ├── lista.csv          ← lista de participantes
-│   └── 01-12-2026.csv     ← informe de Meet (DD-MM-YYYY.csv)
-└── reportes/
-    └── 01-12-26.csv       ← resultado (se genera solo)
+├── app.py                 # Servidor web local (127.0.0.1:8000), API REST JSON y apertura con el sistema
+├── asistencia.py          # Núcleo de lógica: parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y Descargas
+├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia.py
+├── iniciar.sh             # Lanzador rápido de la interfaz web
+├── web/                   # Interfaz web local sin dependencias externas
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+├── tests/                 # Suite de pruebas automatizadas (unittest)
+│   ├── __init__.py
+│   ├── test_asistencia.py
+│   └── test_app.py
+├── lista.csv              # Lista base de participantes (en la raíz o en raw/)
+├── raw/                   # Informes de entrada de Google Meet en formato DD-MM-YYYY.csv
+├── reportes/              # Reportes generados en formato DD-MM-YYYY.csv (y consolidados exportados)
+├── .backups/              # Respaldos automáticos de lista.csv (generada al editarla; ignorada por git)
+├── command.txt            # Comando de referencia rápida
+├── AGENTS.md              # Guía técnica para agentes y colaboradores
+└── README.md              # Documentación de uso
 ```
 
-- Los archivos de entrada se leen siempre desde `raw/`.
-- El resultado se guarda siempre en `reportes/`, que se crea si no existe.
+## Interfaz web local
 
-## Formato de los archivos de entrada
+### Cómo iniciar
 
-**`raw/lista.csv`** (con encabezado; el orden de las columnas no importa):
+Desde la raíz del repositorio puedes usar el lanzador rápido o ejecutar `app.py` directamente:
 
+```bash
+# Lanzador rápido (abre el navegador en http://127.0.0.1:8000)
+./iniciar.sh
+
+# O directamente con Python
+python3 app.py
 ```
+
+Opciones disponibles (válidas tanto para `python3 app.py` como para `./iniciar.sh`):
+
+```bash
+# Cambiar puerto o dirección local
+python3 app.py --puerto 8080 --host 127.0.0.1
+
+# Iniciar sin abrir automáticamente el navegador
+python3 app.py --no-browser
+```
+
+Desde la barra superior de la interfaz también puedes abrir directamente la carpeta `reportes/` o detener el servidor de forma segura con **Apagar servidor**.
+
+### Funciones principales de la interfaz web
+
+1. **Subir informes**
+   - **Tiempo mínimo configurable**: selector de **Horas** y **Minutos** (por defecto `2 h 35 min` = `155` min), con botón para restaurar el valor predeterminado.
+   - **Escaneo automático de Descargas**: detecta los CSV recientes compatibles con Meet o con fecha en el nombre dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada.
+   - **Subida manual y por lotes**: arrastra o selecciona uno o varios CSV a la vez, incluidos los nombres originales descargados desde Google Meet (por ejemplo, `"Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"`).
+   - **Detección de fecha y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
+
+2. **Por día**
+   - Consulta cualquier día con reporte guardado (incluidos reportes históricos `DD-MM-YY.csv`, ignorando archivos temporales `.~lock.*` y `consolidado_*.csv`).
+   - **Casos límite (*Casi llegó*)**: identifica y filtra a quienes quedaron cerca del mínimo configurado (por defecto dentro de los 10 minutos previos).
+   - **Auditoría de correos fuera de `lista.csv`**: lista los correos presentes en el informe de Meet que no figuran en `lista.csv`, marcando posibles monitores y sugiriendo coincidencias por nombre/apellido entre los ausentes.
+   - **Edición puntual y justificaciones**: permite cambiar el estado de cualquier estudiante a **`A`**, **`F`** o **`J`** (Justificado) y añadir observaciones (con botones rápidos como *Justificación médica*, *Problema de conexión* o *Permiso autorizado*).
+   - **Reprocesamiento desde `raw/`**: permite recalcular el reporte de un día cambiando el mínimo de horas/minutos sin volver a subir el archivo.
+   - **Apertura directa y portapapeles**: abre el reporte o el archivo `raw` directamente en LibreOffice / la aplicación del sistema (`xdg-open` en Linux, `open` en macOS, `os.startfile` en Windows) sin descargar copias duplicadas, y ofrece botones para copiar al portapapeles la **columna `A`/`F`** o la **lista de ausentes**.
+
+3. **Por estudiante**
+   - Buscador por apellidos, nombres o correo para revisar la ficha individual, sus estadísticas acumuladas, alertas de racha/faltas, historial cronológico día por día y acceso directo para editar/justificar un registro.
+
+4. **Resumen y Matriz**
+   - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.
+   - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas, menor porcentaje o mayor racha).
+   - **Alertas de faltas**: destaca automáticamente a estudiantes con 2 o más faltas consecutivas actuales o con 3 o más faltas acumuladas en el rango consultado.
+   - **Consolidado en LibreOffice**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema.
+
+5. **Lista base**
+   - Permite buscar, agregar, editar y eliminar participantes de `lista.csv`.
+   - Antes de aplicar cualquier cambio sobre `lista.csv`, se crea automáticamente una copia de respaldo con marca de tiempo en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
+
+## Uso por línea de comandos (CLI)
+
+El script CLI sigue disponible para automatización o ejecuciones puntuales desde la raíz del proyecto:
+
+```bash
+# Uso estándar (mínimo por defecto: 155 min / 2 h 35 min)
+python3 script_asistencia.py lista.csv 01-12-2026.csv
+
+# También acepta el nombre sin extensión .csv o ruta explícita (p. ej. raw/01-12-2026.csv)
+python3 script_asistencia.py lista.csv 01-12-2026
+
+# Umbral personalizado en minutos
+python3 script_asistencia.py lista.csv 01-12-2026.csv --minimo 150
+```
+
+1. Primer argumento: archivo de lista base (`lista.csv` en raíz o en `raw/`).
+2. Segundo argumento: informe de Meet (en `raw/` o ruta explícita).
+3. El resultado se guarda en `reportes/DD-MM-YYYY.csv` usando la fecha detectada en el nombre del informe (o la fecha actual si no contiene fecha).
+
+## Formato de los archivos CSV
+
+**`lista.csv`** (con encabezado; el orden de las columnas no importa):
+
+```csv
 Apellido,Nombre,Dirección de correo electrónico
 Marta,Díaz Ñaupa,marta@correo.com
 Ana,Torres Pérez,ana@correo.com
 ```
 
-> La columna **Nombre** contiene los apellidos y la columna **Apellido** contiene los nombres. El resultado se ordena por la columna **Nombre**.
+> En este formato, la columna **`Nombre`** contiene los apellidos y la columna **`Apellido`** contiene los nombres. El reporte conserva las columnas originales y se ordena alfabéticamente por `(Nombre, Apellido)` sin distinguir tildes ni mayúsculas.
 
-**`raw/DD-MM-YYYY.csv`** (informe descargado de Meet):
+**`raw/DD-MM-YYYY.csv`** (informe descargado de Google Meet):
 
-```
+```csv
 Nombre,Apellido,Correo electrónico,Duración
 ```
 
-Del informe solo se usan las columnas de correo y duración. La duración puede venir como `2 h 40 min`, `1 hr 5 min 30 s`, `45 min` o `02:15:00`.
+- Del informe se detectan automáticamente las columnas de correo y duración (más nombre y apellido para auditoría).
+- La duración soporta formatos de texto (`2 h 40 min`, `1 hr 5 min 30 s`, `45 min`) y `HH:MM:SS` (`02:15:00`).
+- Los CSV pueden estar delimitados por coma (`,`), punto y coma (`;`) o tabulación (`\t`) y se leen/escriben en `utf-8-sig` para compatibilidad directa con LibreOffice y Excel.
 
-Los CSV pueden estar separados por comas, punto y coma o tabulaciones.
+**`reportes/DD-MM-YYYY.csv`** (ejemplo de salida):
 
-## Uso
-
-```
-python3 script_asistencia.py lista.csv 01-12-2026.csv
-```
-
-1. Primer parámetro: la lista de participantes (en `raw/`).
-2. Segundo parámetro: el informe de Meet (en `raw/`), con o sin la extensión `.csv`.
-
-Opción para cambiar el mínimo de minutos (por defecto 155, es decir 2 h 35 min):
-
-```
-python3 script_asistencia.py lista.csv 01-12-2026.csv --minimo 150
-```
-
-## Resultado
-
-Se genera `reportes/DD-MM-YY.csv`, donde la fecha se toma del nombre del archivo de Meet (`01-12-2026.csv` → `reportes/01-12-26.csv`).
-
-El archivo conserva las columnas de `lista.csv` en el mismo orden y agrega tres al final:
-
-```
+```csv
 Apellido,Nombre,Dirección de correo electrónico,Permanencia,Asistencia,Observaciones
 Pedro,Álvarez Soto,pedro@correo.com,0 h 00 min,F,No aparece en la lista de Meet
 Marta,Díaz Ñaupa,marta@correo.com,2 h 34 min,F,"Estuvo 2 h 34 min, menos de 2 h 35 min"
@@ -86,15 +153,10 @@ Luis,Gómez Ruiz,luis@correo.com,2 h 40 min,A,
 Ana,Torres Pérez,ana@correo.com,2 h 40 min,A,
 ```
 
-- **Permanencia**: tiempo total que estuvo en la reunión.
-- **Asistencia**: `A` o `F`.
-- **Observaciones**: solo se llena en las `F`. Indica si no aparece en la lista de Meet o cuánto tiempo estuvo.
-- Las filas salen ordenadas alfabéticamente por la columna **Nombre** (sin tener en cuenta tildes ni la ñ).
+## Pruebas automatizadas
 
-## Notas
+El proyecto incluye pruebas unitarias y de integración en `tests/` usando únicamente `unittest` y datos ficticios en directorios temporales (sin tocar archivos reales):
 
-- Si dos reuniones tienen la misma fecha, la segunda sobrescribe el resultado de la primera.
-- Si el nombre del archivo de Meet no contiene una fecha, el script avisa y usa la fecha de hoy.
-- Una persona que entre a Meet sin que su correo quede registrado en el informe aparecerá con **F**, aunque haya estado toda la reunión.
-- Si no encuentra un archivo de entrada, el script muestra qué archivos hay en `raw/`.
-# Asistencia-Checker-CEPRUNSA
+```bash
+python3 -m unittest discover -s tests -v
+```
