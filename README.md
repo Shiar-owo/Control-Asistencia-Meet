@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/logo.svg" alt="Logo Control de Asistencia — Google Meet" width="72" height="72">
+</p>
+
 # Control de Asistencia — Google Meet
 
 Aplicación web local y herramienta CLI en Python para evaluar, consultar y gestionar la asistencia a reuniones de Google Meet a partir de una lista base de participantes (`lista.csv`) y los informes diarios de asistencia de Meet.
@@ -33,7 +37,8 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 ├── web/                   # Interfaz web local sin dependencias externas
 │   ├── index.html
 │   ├── styles.css
-│   └── app.js
+│   ├── app.js
+│   └── logo.svg
 ├── tests/                 # Suite de pruebas automatizadas (unittest)
 │   ├── __init__.py
 │   ├── test_asistencia.py
@@ -101,8 +106,9 @@ Desde la barra superior de la interfaz también puedes abrir directamente la car
    - **Consolidado en LibreOffice**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema.
 
 5. **Lista base**
+   - Permite **importar un CSV** (arrastrar o seleccionar) para crear, **reemplazar** o **combinar** `lista.csv` deduplicando correos automáticamente.
    - Permite buscar, agregar, editar y eliminar participantes de `lista.csv`.
-   - Antes de aplicar cualquier cambio sobre `lista.csv`, se crea automáticamente una copia de respaldo con marca de tiempo en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
+   - Antes de aplicar cualquier importación o modificación sobre `lista.csv`, se crea automáticamente una copia de respaldo con marca de tiempo en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
 
 ## Uso por línea de comandos (CLI)
 

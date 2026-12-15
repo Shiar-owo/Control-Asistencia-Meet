@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="55%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="glassGrad" x1="12" y1="10" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="badgeGrad" x1="36" y1="34" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Contenedor principal -->
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bgGrad)"/>
+  <rect x="5" y="5" width="54" height="54" rx="15" stroke="url(#glassGrad)" stroke-width="1.5"/>
+
+  <!-- Arco sutil de tiempo mínimo -->
+  <path d="M16 20 A18 18 0 0 1 45 16" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Cámara / ventana de reunión Meet -->
+  <rect x="13" y="21" width="25" height="20" rx="5" fill="#ffffff" fill-opacity="0.95"/>
+  <path d="M38 27.5 L48.5 21.8 C49.8 21.1 51.3 22 51.3 23.5 V38.5 C51.3 40 49.8 40.9 48.5 40.2 L38 34.5 Z" fill="#e0f2fe"/>
+
+  <!-- Silueta de participante dentro de la cámara -->
+  <circle cx="25.5" cy="28" r="3.4" fill="#2563eb"/>
+  <path d="M19.5 37.5 C19.5 34.1 22.1 32.3 25.5 32.3 C28.9 32.3 31.5 34.1 31.5 37.5" fill="#2563eb"/>
+
+  <!-- Badge de verificación / asistencia -->
+  <circle cx="47" cy="46" r="12.5" fill="#0f172a" fill-opacity="0.18"/>
+  <circle cx="46" cy="45" r="12" fill="url(#badgeGrad)" stroke="#ffffff" stroke-width="2.5"/>
+  <path d="M40.8 45.2 L44.3 48.7 L51.4 41.3" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

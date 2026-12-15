@@ -540,6 +540,61 @@ class TestListaParticipantes(BaseWorkspaceTest):
         correos = [p["correo"] for p in asistencia.listar_participantes(base_dir=self.base_dir)]
         self.assertNotIn("mfernandez.nuevo@ejemplo.test", correos)
 
+    def test_importar_lista_csv_reemplazar_combinar_y_validacion(self):
+        # 1. Crear lista.csv desde cero en un directorio vacío
+        with tempfile.TemporaryDirectory() as nuevo_dir:
+            csv_ini = _bytes_csv(
+                ["Apellido", "Nombre", "Correo electrónico"],
+                [
+                    ["Ana", "Zapata Cruz", "azapata@ejemplo.test"],
+                    ["Ana", "Zapata Cruz", "AZAPATA@EJEMPLO.TEST"],  # duplicado
+                    ["Luis", "Campos Vega", "lcampos@ejemplo.test"],
+                ],
+            )
+            res_nuevo = asistencia.importar_lista_csv(csv_ini, modo="reemplazar", base_dir=nuevo_dir)
+            self.assertTrue(res_nuevo["ok"])
+            self.assertEqual(res_nuevo["total"], 2)
+            self.assertEqual(res_nuevo["omitidos_duplicados"], 1)
+            self.assertIsNone(res_nuevo["respaldo"])
+            self.assertTrue(os.path.isfile(os.path.join(nuevo_dir, "lista.csv")))
+
+        # 2. Reemplazar lista existente (debe crear respaldo y respetar orden)
+        csv_reemplazo = _bytes_csv(
+            ["Nombre", "Apellido", "Email"],
+            [
+                ["Zúñiga Rojas", "Sofía", "szuniga@ejemplo.test"],
+                ["Benítez Quispe", "Mario", "mbenitez@ejemplo.test"],
+            ],
+        )
+        res_rep = asistencia.importar_lista_csv(csv_reemplazo, modo="reemplazar", base_dir=self.base_dir)
+        self.assertEqual(res_rep["total"], 2)
+        self.assertIsNotNone(res_rep["respaldo"])
+        backups_dir = os.path.join(self.base_dir, ".backups")
+        self.assertIn(res_rep["respaldo"], os.listdir(backups_dir))
+        self.assertEqual(
+            [p["apellidos"] for p in res_rep["participantes"]],
+            ["Benítez Quispe", "Zúñiga Rojas"],
+        )
+
+        # 3. Combinar agregando solo nuevos correos
+        csv_comb = _bytes_csv(
+            ["Apellido", "Nombre", "Correo"],
+            [
+                ["Mario", "Benítez Quispe", "MBENITEZ@ejemplo.test"],  # ya existe
+                ["Carla", "Alarcón Díaz", "calarcon@ejemplo.test"],     # nuevo
+            ],
+        )
+        res_comb = asistencia.importar_lista_csv(csv_comb, modo="combinar", base_dir=self.base_dir)
+        self.assertEqual(res_comb["total"], 3)
+        self.assertEqual(res_comb["agregados"], 1)
+        self.assertEqual(res_comb["omitidos_duplicados"], 1)
+
+        # 4. CSV inválido no modifica la lista actual
+        csv_malo = _bytes_csv(["Col1", "Col2"], [["a", "b"]])
+        with self.assertRaises(ValueError):
+            asistencia.importar_lista_csv(csv_malo, modo="reemplazar", base_dir=self.base_dir)
+        self.assertEqual(len(asistencia.listar_participantes(base_dir=self.base_dir)), 3)
+
 
 class TestDescargasYCLI(BaseWorkspaceTest):
     """Pruebas de escanear_descargas() y ejecución CLI de script_asistencia.py."""

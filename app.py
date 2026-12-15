@@ -27,6 +27,7 @@ _ESTATICOS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/logo.svg": ("logo.svg", "image/svg+xml; charset=utf-8"),
 }
 
 _DATA_URL_PREFIX_RE = re.compile(r"^data:[^;]*;base64,", re.IGNORECASE)
@@ -237,6 +238,7 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
             "/api/reprocesar": self._post_reprocesar,
             "/api/consolidado/abrir": self._post_consolidado_abrir,
             "/api/lista": self._post_lista,
+            "/api/lista/importar": self._post_lista_importar,
             "/api/abrir": self._post_abrir,
             "/api/apagar": self._post_apagar,
         }
@@ -377,11 +379,16 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
 
     def _get_lista(self):
         params = self._query_params()
-        participantes = asistencia.listar_participantes(
-            q=params.get("q") or None,
-            base_dir=self.server.base_dir,
-        )
-        self._enviar_json(200, {"participantes": participantes})
+        try:
+            participantes = asistencia.listar_participantes(
+                q=params.get("q") or None,
+                base_dir=self.server.base_dir,
+            )
+            lista_existe = True
+        except FileNotFoundError:
+            participantes = []
+            lista_existe = False
+        self._enviar_json(200, {"participantes": participantes, "lista_existe": lista_existe})
 
     # --- Handlers POST / PUT / PATCH / DELETE ---
 
@@ -588,6 +595,19 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
                 raise _HttpError(409, str(exc)) from exc
             raise
         self._enviar_json(201, {"ok": True, "participante": participante})
+
+    def _post_lista_importar(self):
+        datos = self._leer_json_body()
+        contenido = _decodificar_base64(datos.get("contenido_b64"))
+        modo_raw = datos.get("modo", "reemplazar")
+        if not isinstance(modo_raw, str):
+            raise _HttpError(400, "El campo 'modo' debe ser una cadena.")
+        res = asistencia.importar_lista_csv(
+            contenido,
+            modo=modo_raw,
+            base_dir=self.server.base_dir,
+        )
+        self._enviar_json(200, res)
 
     def _put_lista(self):
         datos = self._leer_json_body()

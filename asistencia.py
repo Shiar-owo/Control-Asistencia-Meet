@@ -1392,6 +1392,96 @@ def eliminar_participante(correo, base_dir="."):
     return eliminado
 
 
+def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
+    """Importa participantes a lista.csv desde bytes CSV en modo 'reemplazar' o 'combinar'."""
+    modo_norm = (modo or "reemplazar").strip().lower()
+    if modo_norm not in ("reemplazar", "combinar"):
+        raise ValueError("El modo de importación debe ser 'reemplazar' o 'combinar'.")
+
+    data = contenido_bytes.encode("utf-8-sig") if isinstance(contenido_bytes, str) else contenido_bytes
+    if not data or not data.strip():
+        raise ValueError("El archivo CSV de lista está vacío.")
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", suffix=".csv", delete=False) as tmp:
+            tmp_path = tmp.name
+            tmp.write(data)
+            tmp.flush()
+        enc_in, datos_in, nom_in, ape_in, cor_in = cargar_participantes(tmp_path)
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+    filas_validas = []
+    vistos_in = set()
+    omitidos = 0
+    for fila in datos_in:
+        cor_val = (fila[cor_in] or "").strip()
+        cor_norm = norm(cor_val)
+        if not cor_norm:
+            continue
+        if cor_norm in vistos_in:
+            omitidos += 1
+            continue
+        vistos_in.add(cor_norm)
+        filas_validas.append(fila)
+
+    if not filas_validas:
+        raise ValueError("El archivo CSV no contiene participantes con correo válido.")
+
+    try:
+        ruta_existente = ruta_lista(base_dir=base_dir)
+    except FileNotFoundError:
+        ruta_existente = None
+
+    respaldo_nombre = None
+    if ruta_existente:
+        respaldo_ruta = respaldar_lista(base_dir=base_dir)
+        respaldo_nombre = os.path.basename(respaldo_ruta)
+        destino = ruta_existente
+    else:
+        destino = os.path.join(base_dir, "lista.csv")
+
+    if modo_norm == "combinar" and ruta_existente:
+        enc_ex, datos_ex, nom_ex, ape_ex, cor_ex = cargar_participantes(ruta_existente)
+        correos_ex = {norm(f[cor_ex]) for f in datos_ex if norm(f[cor_ex])}
+        final_rows = list(datos_ex)
+        agregados = 0
+        for fila in filas_validas:
+            cor_norm = norm(fila[cor_in])
+            if cor_norm in correos_ex:
+                omitidos += 1
+                continue
+            correos_ex.add(cor_norm)
+            nueva = [""] * len(enc_ex)
+            nueva[nom_ex] = (fila[nom_in] or "").strip()
+            nueva[ape_ex] = (fila[ape_in] or "").strip()
+            nueva[cor_ex] = (fila[cor_in] or "").strip()
+            final_rows.append(nueva)
+            agregados += 1
+        final_rows.sort(key=lambda r: (norm(r[nom_ex]), norm(r[ape_ex])))
+        escribir_csv_atomico(destino, [c.strip() for c in enc_ex], final_rows)
+    else:
+        final_rows = sorted(filas_validas, key=lambda r: (norm(r[nom_in]), norm(r[ape_in])))
+        agregados = len(final_rows)
+        escribir_csv_atomico(destino, [c.strip() for c in enc_in], final_rows)
+
+    return {
+        "ok": True,
+        "modo": modo_norm,
+        "total": len(final_rows),
+        "agregados": agregados,
+        "omitidos_duplicados": omitidos,
+        "respaldo": respaldo_nombre,
+        "ruta": destino,
+        "participantes": listar_participantes(base_dir=base_dir),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Escaneo de Descargas
 # ---------------------------------------------------------------------------

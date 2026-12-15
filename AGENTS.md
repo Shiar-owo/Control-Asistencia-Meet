@@ -29,7 +29,8 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 ├── web/                   # Interfaz web estática sin dependencias
 │   ├── index.html
 │   ├── styles.css
-│   └── app.js
+│   ├── app.js
+│   └── logo.svg
 ├── tests/                 # Suite de pruebas automatizadas (unittest)
 │   ├── __init__.py
 │   ├── test_asistencia.py
@@ -97,14 +98,14 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
 - **Alertas, consolidado y respaldos**:
   - `consultar_estudiantes()` marca `alerta_faltas = True` cuando `racha_faltas_actual >= 2` o `faltas >= 3`.
   - `exportar_consolidado()` escribe `reportes/consolidado_<desde>_a_<hasta>.csv` con totales, rachas y matriz por fecha.
-  - Toda modificación de `lista.csv` (`agregar_participante()`, `editar_participante()`, `eliminar_participante()`) llama primero a `respaldar_lista()`, guardando una copia en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
+  - Toda modificación o importación de `lista.csv` (`importar_lista_csv()`, `agregar_participante()`, `editar_participante()`, `eliminar_participante()`) llama primero a `respaldar_lista()`, guardando una copia en `.backups/lista_YYYYMMDD_HHMMSS.csv` (cuando `lista.csv` ya existe).
 
 ## 6. Arquitectura del servidor web (`app.py` y `web/`)
 
 - `app.py` usa `ThreadingHTTPServer` (`ServidorAsistencia`) y `ManejadorAsistencia`:
-  - Estáticos: `GET /`, `GET /styles.css`, `GET /app.js` (servidos desde `web/` con `Cache-Control: no-store`).
+  - Estáticos: `GET /`, `GET /styles.css`, `GET /app.js`, `GET /logo.svg` (servidos desde `web/` con `Cache-Control: no-store`).
   - Endpoints `GET`: `/api/config`, `/api/descargas`, `/api/dias`, `/api/reporte`, `/api/estudiantes`, `/api/estudiante`, `/api/matriz`, `/api/lista`.
-  - Endpoints `POST`: `/api/procesar` (acepta archivos en base64 o nombres en `desde_descargas`), `/api/reprocesar`, `/api/consolidado/abrir`, `/api/lista`, `/api/abrir` (`reporte`, `raw`, `carpeta_reportes`, `carpeta_raw`), `/api/apagar`.
+  - Endpoints `POST`: `/api/procesar` (acepta archivos en base64 o nombres en `desde_descargas`), `/api/reprocesar`, `/api/consolidado/abrir`, `/api/lista`, `/api/lista/importar` (modos `reemplazar` y `combinar`), `/api/abrir` (`reporte`, `raw`, `carpeta_reportes`, `carpeta_raw`), `/api/apagar`.
   - Endpoints `PUT` / `PATCH` / `DELETE`: `PUT /api/lista`, `PATCH /api/reporte/registro`, `DELETE /api/lista`.
 - **Seguridad y apertura local**:
   - Límite de cuerpo JSON: `MAX_BODY_BYTES = 20 * 1024 * 1024` (20 MB).
