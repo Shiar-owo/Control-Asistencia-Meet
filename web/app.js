@@ -39,6 +39,7 @@
     matrizData: null,
     matrizEstudiantes: [],
     listaParticipantes: [],
+    listaArchivoPendiente: null,
     justificarCtx: null,
     participanteCtx: null,
     confirmCallback: null,
@@ -540,6 +541,12 @@
       const data = await apiJson("/api/descargas");
       state.descargas = data.archivos || [];
       carpetaEl.textContent = data.carpeta || "Carpeta de descargas no disponible";
+      const badgeDesc = document.getElementById("tab-badge-descargas");
+      if (badgeDesc) {
+        const pendientes = state.descargas.filter((d) => !d.ya_procesado).length;
+        badgeDesc.textContent = String(pendientes);
+        badgeDesc.classList.toggle("is-hidden", pendientes === 0);
+      }
       renderDescargas();
     } catch (err) {
       cont.innerHTML = `<p class="empty-state">${escapeHtml(err.message)}</p>`;
@@ -1140,6 +1147,11 @@
     try {
       const data = await apiJson("/api/dias");
       state.dias = data.dias || [];
+      const badgeDias = document.getElementById("tab-badge-dias");
+      if (badgeDias) {
+        badgeDias.textContent = String(state.dias.length);
+        badgeDias.classList.toggle("is-hidden", state.dias.length === 0);
+      }
       if (!state.dias.length) {
         state.diaSeleccionado = "";
         state.diaMesSeleccionado = "";
@@ -1659,6 +1671,9 @@
           <div class="kpi-card">
             <div class="kpi-label">% Asistencia</div>
             <div class="kpi-value">${pct}%</div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" style="width: ${Math.max(0, Math.min(100, Number(pct) || 0))}%"></div>
+            </div>
             <div class="muted">${pctJust}% c/ justif.</div>
           </div>
           <div class="kpi-card">
@@ -2010,6 +2025,94 @@
   // -------------------------------------------------------------------------
   // Pestaña 5: Lista base
   // -------------------------------------------------------------------------
+  async function seleccionarArchivoListaCsv(fileList) {
+    const file = fileList && fileList[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      showToast("Solo se permiten archivos .csv para la lista base.", "warning");
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      state.listaArchivoPendiente = {
+        nombre: file.name,
+        tamano: file.size,
+        contenido_b64: arrayBufferToBase64(buffer),
+      };
+      renderListaImportPreview();
+    } catch (err) {
+      showToast(`No se pudo leer "${file.name}": ${err.message}`, "error");
+    }
+  }
+
+  function renderListaImportPreview() {
+    const previewEl = document.getElementById("lista-import-preview");
+    const btnImport = document.getElementById("btn-importar-lista-csv");
+    const btnLimpiar = document.getElementById("btn-limpiar-lista-csv");
+    const archivo = state.listaArchivoPendiente;
+
+    if (!archivo) {
+      previewEl.classList.add("is-hidden");
+      previewEl.innerHTML = "";
+      btnImport.disabled = true;
+      btnLimpiar.classList.add("is-hidden");
+      return;
+    }
+
+    previewEl.innerHTML = `
+      <span>Archivo listo: <strong>${escapeHtml(archivo.nombre)}</strong></span>
+      <span class="mono-text">${escapeHtml(fmtTamano(archivo.tamano))}</span>
+    `;
+    previewEl.classList.remove("is-hidden");
+    btnImport.disabled = false;
+    btnLimpiar.classList.remove("is-hidden");
+  }
+
+  async function importarListaCsv() {
+    const archivo = state.listaArchivoPendiente;
+    if (!archivo) return;
+
+    const modoRadio = document.querySelector('input[name="lista-import-modo"]:checked');
+    const modo = modoRadio ? modoRadio.value : "reemplazar";
+
+    if (modo === "reemplazar" && state.listaParticipantes.length > 0) {
+      const ok = await pedirConfirmacion({
+        titulo: "Reemplazar lista base",
+        mensajeHtml:
+          `<p>Se reemplazará la lista actual (<strong>${state.listaParticipantes.length}</strong> participantes) usando <strong>${escapeHtml(archivo.nombre)}</strong>.</p>` +
+          `<p class="muted">Se guardará un respaldo automático previo en <code>.backups/</code>.</p>`,
+        textoBoton: "Reemplazar lista",
+      });
+      if (!ok) return;
+    }
+
+    const btnImport = document.getElementById("btn-importar-lista-csv");
+    btnImport.disabled = true;
+    try {
+      const res = await apiJson("/api/lista/importar", {
+        method: "POST",
+        body: {
+          contenido_b64: archivo.contenido_b64,
+          modo,
+        },
+      });
+      state.listaArchivoPendiente = null;
+      renderListaImportPreview();
+      const extraDup = res.omitidos_duplicados
+        ? ` · ${res.omitidos_duplicados} duplicado(s) omitido(s)`
+        : "";
+      const msg =
+        modo === "combinar"
+          ? `Lista combinada: +${res.agregados} nuevo(s), ${res.total} total${extraDup}.`
+          : `Lista base importada: ${res.total} participante(s)${extraDup}.`;
+      showToast(msg, "success");
+      await Promise.all([cargarConfig(), cargarListaBase()]);
+    } catch (err) {
+      showToast(err.message, "error");
+      btnImport.disabled = false;
+    }
+  }
+
   async function cargarListaBase() {
     const q = document.getElementById("lista-buscar").value.trim();
     const params = new URLSearchParams();
@@ -2019,20 +2122,24 @@
     try {
       const data = await apiJson(`/api/lista?${params.toString()}`);
       state.listaParticipantes = data.participantes || [];
-      renderListaBase();
+      renderListaBase(data.lista_existe !== false);
     } catch (err) {
       cont.innerHTML = `<p class="empty-state">${escapeHtml(err.message)}</p>`;
     }
   }
 
-  function renderListaBase() {
+  function renderListaBase(listaExiste = true) {
     const cont = document.getElementById("lista-tabla-wrapper");
     const countEl = document.getElementById("lista-contador");
     const lista = state.listaParticipantes;
     countEl.textContent = `${lista.length} participante${lista.length === 1 ? "" : "s"}`;
 
     if (!lista.length) {
-      cont.innerHTML = `<p class="empty-state">No hay participantes para mostrar.</p>`;
+      cont.innerHTML = `<p class="empty-state">${
+        listaExiste
+          ? "No hay participantes para mostrar."
+          : "Aún no existe <code>lista.csv</code>. Sube un CSV arriba o agrega el primer estudiante."
+      }</p>`;
       return;
     }
 
@@ -2273,6 +2380,19 @@
     });
 
     // Pestaña 1: Subir
+    document.getElementById("btn-ir-subir-lista").addEventListener("click", () => {
+      cambiarTab("lista");
+    });
+    document.querySelectorAll(".btn-minimo-preset[data-minimo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mins = Number(btn.dataset.minimo);
+        if (Number.isFinite(mins) && mins >= 1) {
+          document.getElementById("subir-horas").value = String(Math.floor(mins / 60));
+          document.getElementById("subir-minutos").value = String(mins % 60);
+          actualizarResumenMinimoSubir();
+        }
+      });
+    });
     document.getElementById("subir-horas").addEventListener("input", actualizarResumenMinimoSubir);
     document.getElementById("subir-minutos").addEventListener("input", actualizarResumenMinimoSubir);
     document.getElementById("btn-restaurar-minimo").addEventListener("click", () => {
@@ -2567,7 +2687,38 @@
       }
     });
 
-    // Pestaña 5: Lista base
+    // Pestaña 5: Lista base e importación CSV
+    const listaDropzone = document.getElementById("lista-dropzone");
+    const inputListaCsv = document.getElementById("input-lista-csv");
+    listaDropzone.addEventListener("click", () => inputListaCsv.click());
+    listaDropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        inputListaCsv.click();
+      }
+    });
+    inputListaCsv.addEventListener("change", (e) => {
+      seleccionarArchivoListaCsv(e.target.files);
+      inputListaCsv.value = "";
+    });
+    listaDropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      listaDropzone.classList.add("is-dragover");
+    });
+    listaDropzone.addEventListener("dragleave", () => listaDropzone.classList.remove("is-dragover"));
+    listaDropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      listaDropzone.classList.remove("is-dragover");
+      if (e.dataTransfer && e.dataTransfer.files) {
+        seleccionarArchivoListaCsv(e.dataTransfer.files);
+      }
+    });
+    document.getElementById("btn-limpiar-lista-csv").addEventListener("click", () => {
+      state.listaArchivoPendiente = null;
+      renderListaImportPreview();
+    });
+    document.getElementById("btn-importar-lista-csv").addEventListener("click", importarListaCsv);
+
     document.getElementById("lista-buscar").addEventListener(
       "input",
       debounce(() => cargarListaBase(), 180)
@@ -2613,6 +2764,20 @@
     aplicarTema(obtenerTemaInicial(), false);
     registrarEventos();
     await cargarConfig();
-    await cargarDescargas();
+    await Promise.all([cargarDescargas(), cargarDiasYReporteSilencioso()]);
   });
+
+  async function cargarDiasYReporteSilencioso() {
+    try {
+      const data = await apiJson("/api/dias");
+      const dias = data.dias || [];
+      const badgeDias = document.getElementById("tab-badge-dias");
+      if (badgeDias) {
+        badgeDias.textContent = String(dias.length);
+        badgeDias.classList.toggle("is-hidden", dias.length === 0);
+      }
+    } catch (_e) {
+      // Ignorar en precarga silenciosa
+    }
+  }
 })();

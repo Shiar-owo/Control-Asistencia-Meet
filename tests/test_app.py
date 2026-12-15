@@ -130,6 +130,7 @@ class TestAppIntegracion(unittest.TestCase):
             ("/", "text/html; charset=utf-8"),
             ("/styles.css", "text/css; charset=utf-8"),
             ("/app.js", "application/javascript; charset=utf-8"),
+            ("/logo.svg", "image/svg+xml; charset=utf-8"),
         ]
         for ruta, content_type_esperado in esperados:
             with self.subTest(ruta=ruta):
@@ -547,9 +548,65 @@ class TestAppIntegracion(unittest.TestCase):
 
         status, _, lista_fin = self._request_json("GET", "/api/lista")
         self.assertEqual(status, 200)
+        self.assertTrue(lista_fin["lista_existe"])
         correos_fin = [p["correo"] for p in lista_fin["participantes"]]
         self.assertNotIn("vsalas@ejemplo.test", correos_fin)
         self.assertEqual(len(correos_fin), 4)
+
+    def test_importar_lista_csv_via_api(self):
+        # 1. GET /api/lista cuando aún no existe lista.csv devuelve lista vacía y lista_existe=False
+        os.remove(os.path.join(self.base_dir, "lista.csv"))
+        status, _, vacia = self._request_json("GET", "/api/lista")
+        self.assertEqual(status, 200)
+        self.assertFalse(vacia["lista_existe"])
+        self.assertEqual(vacia["participantes"], [])
+
+        # 2. POST /api/lista/importar modo reemplazar crea lista.csv
+        csv_1 = _bytes_csv(
+            ["Apellido", "Nombre", "Dirección de correo electrónico"],
+            [
+                ["Elena", "Rojas Vega", "erojas@ejemplo.test"],
+                ["Carlos", "Mendoza Paz", "cmendoza@ejemplo.test"],
+            ],
+        )
+        b64_1 = base64.b64encode(csv_1).decode("ascii")
+        status, _, res1 = self._request_json(
+            "POST",
+            "/api/lista/importar",
+            {"contenido_b64": b64_1, "modo": "reemplazar"},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(res1["ok"])
+        self.assertEqual(res1["total"], 2)
+
+        # 3. POST /api/lista/importar modo combinar añade nuevos y omite duplicados
+        csv_2 = _bytes_csv(
+            ["Apellido", "Nombre", "Correo"],
+            [
+                ["Elena", "Rojas Vega", "EROJAS@ejemplo.test"],
+                ["Diego", "Salazar Cruz", "dsalazar@ejemplo.test"],
+            ],
+        )
+        b64_2 = base64.b64encode(csv_2).decode("ascii")
+        status, _, res2 = self._request_json(
+            "POST",
+            "/api/lista/importar",
+            {"contenido_b64": b64_2, "modo": "combinar"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(res2["total"], 3)
+        self.assertEqual(res2["agregados"], 1)
+        self.assertEqual(res2["omitidos_duplicados"], 1)
+        self.assertIsNotNone(res2["respaldo"])
+
+        # 4. CSV inválido devuelve 400
+        b64_bad = base64.b64encode(_bytes_csv(["X", "Y"], [["1", "2"]])).decode("ascii")
+        status_bad, _, _ = self._request_json(
+            "POST",
+            "/api/lista/importar",
+            {"contenido_b64": b64_bad, "modo": "reemplazar"},
+        )
+        self.assertEqual(status_bad, 400)
 
     # 8. POST /api/abrir y POST /api/consolidado/abrir con mock de app.abrir_en_sistema
     def test_abrir_y_consolidado_mockeando_sistema(self):
