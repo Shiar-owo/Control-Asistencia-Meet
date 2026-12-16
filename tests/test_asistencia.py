@@ -933,5 +933,211 @@ def norm_c(s):
     return asistencia.norm(s)
 
 
+def _col_letra(idx):
+    s = ""
+    n = idx + 1
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        s = chr(ord("A") + rem) + s
+    return s
+
+
+def _crear_xlsx_bytes(filas, time_cells=None):
+    """Construye un .xlsx mínimo válido en memoria con sharedStrings y styles opcionales."""
+    import io
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    time_cells = time_cells or set()
+    strings = []
+    str_idx = {}
+
+    def _get_si(texto):
+        if texto not in str_idx:
+            str_idx[texto] = len(strings)
+            strings.append(texto)
+        return str_idx[texto]
+
+    rows_xml = []
+    for r_i, fila in enumerate(filas, start=1):
+        cells_xml = []
+        for c_i, val in enumerate(fila):
+            ref = f"{_col_letra(c_i)}{r_i}"
+            if (r_i - 1, c_i) in time_cells:
+                cells_xml.append(f'<c r="{ref}" s="1"><v>{val}</v></c>')
+            else:
+                si = _get_si(str(val))
+                cells_xml.append(f'<c r="{ref}" t="s"><v>{si}</v></c>')
+        rows_xml.append(f'<row r="{r_i}">{"".join(cells_xml)}</row>')
+
+    si_xml = "".join(f"<si><t>{escape(s)}</t></si>" for s in strings)
+    wb_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Asistencia" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        'Target="worksheets/sheet1.xml"/></Relationships>'
+    )
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<numFmts count="1"><numFmt numFmtId="164" formatCode="[h]:mm:ss"/></numFmts>'
+        '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    ss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{len(strings)}" uniqueCount="{len(strings)}">'
+        f"{si_xml}</sst>"
+    )
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(rows_xml)}</sheetData></worksheet>'
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/workbook.xml", wb_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        zf.writestr("xl/styles.xml", styles_xml)
+        zf.writestr("xl/sharedStrings.xml", ss_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return buf.getvalue()
+
+
+def _crear_ods_bytes(filas, time_cells=None):
+    """Construye un .ods mínimo válido en memoria."""
+    import io
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    time_cells = time_cells or set()
+    rows_xml = []
+    for r_i, fila in enumerate(filas):
+        cells_xml = []
+        for c_i, val in enumerate(fila):
+            if (r_i, c_i) in time_cells:
+                cells_xml.append(
+                    f'<table:table-cell office:value-type="time" office:time-value="{escape(str(val))}"/>'
+                )
+            else:
+                cells_xml.append(
+                    f'<table:table-cell office:value-type="string"><text:p>{escape(str(val))}</text:p></table:table-cell>'
+                )
+        cells_xml.append('<table:table-cell table:number-columns-repeated="500"/>')
+        rows_xml.append(f'<table:table-row>{"".join(cells_xml)}</table:table-row>')
+
+    content_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content '
+        'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+        '<office:body><office:spreadsheet>'
+        f'<table:table table:name="Meet">{"".join(rows_xml)}</table:table>'
+        '</office:spreadsheet></office:body></office:document-content>'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("content.xml", content_xml)
+    return buf.getvalue()
+
+
+class TestFormatosExcelYOds(unittest.TestCase):
+    ENC_MEET = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base_dir = self.tmp.name
+        os.makedirs(os.path.join(self.base_dir, "raw"), exist_ok=True)
+        _escribir_csv(
+            os.path.join(self.base_dir, "lista.csv"),
+            ["Nombre", "Apellido", "Dirección de correo electrónico"],
+            [
+                ["Pérez Gómez", "José Luis", "jperez@ejemplo.test"],
+                ["Quispe Mamani", "Lucía Sofía", "lquispe@ejemplo.test"],
+            ],
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_ingestar_xlsx_con_serial_tiempo_y_reprocesar(self):
+        # 2 h 40 min = 9600 s / 86400 s = 0.111111111111
+        xlsx_bytes = _crear_xlsx_bytes(
+            [
+                self.ENC_MEET,
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", 9600 / 86400.0],
+                ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test", "1 h 10 min"],
+            ],
+            time_cells={(1, 3)},
+        )
+        res = asistencia.ingestar_informe("Informe (2026-12-08).xlsx", xlsx_bytes, base_dir=self.base_dir)
+        self.assertFalse(res["conflicto"])
+        self.assertEqual(res["fecha"], "08-12-2026")
+        self.assertEqual(res["resumen"]["asistencias"], 1)
+        self.assertEqual(res["resumen"]["faltas"], 1)
+        self.assertTrue(os.path.isfile(os.path.join(self.base_dir, "raw", "08-12-2026.csv")))
+        reproc = asistencia.reprocesar_dia("08-12-2026", minimo=60, base_dir=self.base_dir)
+        self.assertEqual(reproc["resumen"]["asistencias"], 2)
+
+    def test_ingestar_ods_y_escanear_descargas_multiformato(self):
+        ods_bytes = _crear_ods_bytes(
+            [
+                self.ENC_MEET,
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "PT02H40M00S"],
+            ],
+            time_cells={(1, 3)},
+        )
+        xlsx_bytes = _crear_xlsx_bytes([
+            self.ENC_MEET,
+            ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test", "3 h"],
+        ])
+        xlsx_ajeno = _crear_xlsx_bytes([["Producto", "Precio"], ["Cuaderno", "10"]])
+
+        with tempfile.TemporaryDirectory() as dl:
+            with open(os.path.join(dl, "meet 09-12-2026.ods"), "wb") as f:
+                f.write(ods_bytes)
+            with open(os.path.join(dl, "meet 10-12-2026.xlsx"), "wb") as f:
+                f.write(xlsx_bytes)
+            with open(os.path.join(dl, "~$meet 10-12-2026.xlsx"), "wb") as f:
+                f.write(xlsx_bytes)
+            with open(os.path.join(dl, "ventas 10-12-2026.xlsx"), "wb") as f:
+                f.write(xlsx_ajeno)
+
+            desc = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl)
+            nombres = sorted(a["nombre"] for a in desc["archivos"])
+            self.assertEqual(nombres, ["meet 09-12-2026.ods", "meet 10-12-2026.xlsx"])
+
+        res_ods = asistencia.ingestar_informe("meet 09-12-2026.ods", ods_bytes, base_dir=self.base_dir)
+        self.assertEqual(res_ods["resumen"]["asistencias"], 1)
+
+    def test_xlsx_con_fila_titulo_previa_detectado_y_procesado(self):
+        xlsx_con_titulo = _crear_xlsx_bytes([
+            ["Informe de reunión - CEPRE"],
+            ["Fecha: 16-12-2026"],
+            self.ENC_MEET,
+            ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "2 h 40 min"],
+        ])
+        with tempfile.TemporaryDirectory() as dl:
+            ruta = os.path.join(dl, "clase_16-12-2026.xlsx")
+            with open(ruta, "wb") as f:
+                f.write(xlsx_con_titulo)
+            desc = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl)
+            self.assertEqual([a["nombre"] for a in desc["archivos"]], ["clase_16-12-2026.xlsx"])
+        res = asistencia.ingestar_informe("clase_16-12-2026.xlsx", xlsx_con_titulo, base_dir=self.base_dir)
+        self.assertEqual(res["resumen"]["asistencias"], 1)
+
+    def test_rechaza_xls_legado_con_mensaje_claro(self):
+        with self.assertRaises(ValueError) as cm:
+            asistencia.ingestar_informe("08-12-2026.xls", b"dummy", base_dir=self.base_dir)
+        self.assertIn(".xls", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

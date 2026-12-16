@@ -851,6 +851,58 @@ class TestAppIntegracion(unittest.TestCase):
         self.assertEqual(app._host_para_url("0.0.0.0"), "127.0.0.1")
         self.assertFalse(app.ServidorAsistencia.allow_reuse_address and os.name == "nt")
 
+    def test_descargas_y_procesar_xlsx_y_ods(self):
+        from test_asistencia import _crear_ods_bytes, _crear_xlsx_bytes
+
+        enc_meet = ["Nombre", "Apellido", "Correo", "Duración"]
+        xlsx_bytes = _crear_xlsx_bytes([
+            enc_meet,
+            ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 45 min"],
+        ])
+        ods_bytes = _crear_ods_bytes([
+            enc_meet,
+            ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "3 h 00 min"],
+        ])
+        with open(os.path.join(self.downloads_dir, "asistencia 11-12-2026.xlsx"), "wb") as f:
+            f.write(xlsx_bytes)
+        with open(os.path.join(self.downloads_dir, "asistencia 12-12-2026.ods"), "wb") as f:
+            f.write(ods_bytes)
+        with open(os.path.join(self.downloads_dir, "~$asistencia 11-12-2026.xlsx"), "wb") as f:
+            f.write(xlsx_bytes)
+        with open(os.path.join(self.downloads_dir, "legado 13-12-2026.xls"), "wb") as f:
+            f.write(b"dummy")
+
+        status, _, desc = self._request_json("GET", "/api/descargas")
+        self.assertEqual(status, 200)
+        nombres = {a["nombre"] for a in desc["archivos"]}
+        self.assertIn("asistencia 11-12-2026.xlsx", nombres)
+        self.assertIn("asistencia 12-12-2026.ods", nombres)
+        self.assertNotIn("~$asistencia 11-12-2026.xlsx", nombres)
+        self.assertNotIn("legado 13-12-2026.xls", nombres)
+
+        status, _, res_b64 = self._request_json("POST", "/api/procesar", {
+            "archivos": [{
+                "nombre": "manual_11-12-2026.xlsx",
+                "contenido_b64": base64.b64encode(xlsx_bytes).decode("ascii"),
+            }],
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(res_b64["resultados"][0]["ok"])
+        self.assertEqual(res_b64["resultados"][0]["resumen"]["asistencias"], 1)
+
+        status, _, res_dl = self._request_json("POST", "/api/procesar", {
+            "desde_descargas": ["asistencia 12-12-2026.ods"],
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(res_dl["resultados"][0]["ok"])
+        self.assertEqual(res_dl["resultados"][0]["resumen"]["asistencias"], 1)
+
+        status, _, res_xls = self._request_json("POST", "/api/procesar", {
+            "desde_descargas": ["legado 13-12-2026.xls"],
+        })
+        self.assertEqual(status, 400)
+        self.assertIn(".xls", res_xls["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

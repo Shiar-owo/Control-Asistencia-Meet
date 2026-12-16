@@ -184,13 +184,13 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2>Subir archivos CSV manualmente</h2>
-              <p class="muted">Arrastra uno o varios informes de Google Meet o selecciónalos desde tu equipo.</p>
+              <h2>Subir archivos CSV / Excel manualmente</h2>
+              <p class="muted">Arrastra uno o varios informes de Google Meet (.csv, .xlsx, .ods) o selecciónalos desde tu equipo.</p>
             </div>
           </div>
 
-          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra archivos CSV aquí o haz clic para seleccionar">
-            <input type="file" id="input-archivos" accept=".csv,text/csv" multiple class="sr-only" tabindex="-1">
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra archivos CSV o Excel aquí o haz clic para seleccionar">
+            <input type="file" id="input-archivos" accept=".csv,.xlsx,.xlsm,.ods,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.oasis.opendocument.spreadsheet" multiple class="sr-only" tabindex="-1">
             <div class="dropzone-icon" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -198,7 +198,7 @@
                 <line x1="12" y1="3" x2="12" y2="15"></line>
               </svg>
             </div>
-            <p class="dropzone-title">Arrastra aquí tus informes de Google Meet (.csv)</p>
+            <p class="dropzone-title">Arrastra aquí tus informes de Google Meet (.csv, .xlsx, .ods)</p>
             <p class="dropzone-sub">o haz clic para examinar archivos (soporta múltiples archivos a la vez)</p>
           </div>
 
