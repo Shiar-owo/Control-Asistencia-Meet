@@ -711,5 +711,227 @@ class TestDescargasYCLI(BaseWorkspaceTest):
         self.assertTrue(rep_hist["minimo_estimado"])
 
 
+class TestAuditoriaNucleo(BaseWorkspaceTest):
+    """Pruebas de la auditoría del núcleo (PR 2). Solo datos ficticios."""
+
+    ENC_MEET = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+
+    def _meet(self, filas):
+        return _bytes_csv(self.ENC_MEET, filas)
+
+    def _ingestar(self, fecha, filas, **kw):
+        return asistencia.ingestar_informe(
+            fecha + ".csv", self._meet(filas), base_dir=self.base_dir, **kw
+        )
+
+    # 1
+    def test_dialecto_fuerza_comillas_dobles(self):
+        d = asistencia._detectar_dialecto("a;b'c;d\n1;2'x;3\n")
+        self.assertEqual(d.quotechar, '"')
+        self.assertEqual(d.delimiter, ";")
+
+    # 2
+    def test_busqueda_por_fecha_consistente_con_descubrir(self):
+        rep = os.path.join(self.base_dir, "reportes")
+        os.makedirs(rep)
+        for nombre in ("2026-12-08.CSV", "05-12-26.csv", ".~lock.06-12-2026.csv#", "consolidado_a.csv"):
+            open(os.path.join(rep, nombre), "w").close()
+        descubiertos = {f: n for f, n, _ in asistencia._descubrir_reportes(self.base_dir)}
+        self.assertEqual(set(descubiertos), {datetime.date(2026, 12, 8), datetime.date(2026, 12, 5)})
+        for fecha, nombre in descubiertos.items():
+            ruta = asistencia.buscar_reporte_por_fecha(fecha, base_dir=self.base_dir)
+            self.assertEqual(os.path.basename(ruta), nombre)
+
+    def test_desempate_determinista_y_canonico_primero(self):
+        rep = os.path.join(self.base_dir, "reportes")
+        os.makedirs(rep)
+        for nombre in ("b 2026-12-08.csv", "a 2026-12-08.csv"):
+            open(os.path.join(rep, nombre), "w").close()
+        r = asistencia.buscar_reporte_por_fecha("08-12-2026", base_dir=self.base_dir)
+        self.assertEqual(os.path.basename(r), "a 2026-12-08.csv")
+        open(os.path.join(rep, "08-12-26.csv"), "w").close()
+        r = asistencia.buscar_reporte_por_fecha("08-12-2026", base_dir=self.base_dir)
+        self.assertEqual(os.path.basename(r), "08-12-26.csv")
+        open(os.path.join(rep, "08-12-2026.csv"), "w").close()
+        r = asistencia.buscar_reporte_por_fecha("08-12-2026", base_dir=self.base_dir)
+        self.assertEqual(os.path.basename(r), "08-12-2026.csv")
+
+    # 3
+    def test_parse_duracion_extendido(self):
+        casos = {
+            "1.5 h": 90.0, "1,5 h": 90.0, "45,5 min": 45.5,
+            "1 hour 5 minutes 30 seconds": 65.5, "2 hours": 120.0,
+            "10 sec": 10 / 60, "3 secs": 3 / 60, "1h30m": 90.0,
+            "2h5m30s": 125.5, "2 h 40 min": 160.0, "02:15:00": 135.0,
+        }
+        for texto, esperado in casos.items():
+            self.assertAlmostEqual(asistencia.parse_duracion(texto), esperado, msg=texto)
+
+    # 4
+    def test_agregar_participante_crea_lista(self):
+        with tempfile.TemporaryDirectory() as d:
+            asistencia.agregar_participante("Soto Rey", "Ana", "ana@ejemplo.test", base_dir=d)
+            filas = _leer_csv(os.path.join(d, "lista.csv"))
+            self.assertEqual(filas[0], ["Nombre", "Apellido", "Correo"])
+            self.assertEqual(filas[1], ["Soto Rey", "Ana", "ana@ejemplo.test"])
+            self.assertEqual(len(asistencia.listar_participantes(base_dir=d)), 1)
+
+    # 5
+    def test_casi_llego_consistente_evaluar_y_reporte(self):
+        res = self._ingestar("01-12-2026", [
+            ["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "2 h 34 min 50 s"],
+            ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test", "2 h 30 min"],
+            ["Carlos", "Ramírez", "cramirez@ejemplo.test", "2 h 24 min"],
+        ])
+        por_correo = {r["correo"]: r["casi_llego"] for r in res["registros"]}
+        rep = asistencia.obtener_reporte("01-12-2026", base_dir=self.base_dir)
+        por_correo_rep = {r["correo"]: r["casi_llego"] for r in rep["registros"]}
+        self.assertEqual(por_correo, por_correo_rep)
+        self.assertTrue(por_correo["lquispe@ejemplo.test"])
+        self.assertFalse(por_correo["cramirez@ejemplo.test"])
+        self.assertEqual(res["resumen"]["casi_llego"], rep["resumen"]["casi_llego"])
+
+    # 6
+    def test_escanear_descargas_ignora_csv_ajenos(self):
+        with tempfile.TemporaryDirectory() as dl:
+            _escribir_csv(os.path.join(dl, "ventas 2026-12-08.csv"), ["Producto", "Precio"], [["x", "1"]])
+            _escribir_csv(os.path.join(dl, "meet 09-12-2026.csv"), self.ENC_MEET, [["a", "b", "c@ejemplo.test", "1 h"]])
+            res = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl)
+            self.assertEqual([a["nombre"] for a in res["archivos"]], ["meet 09-12-2026.csv"])
+
+    # 7
+    def test_cli_minimo_invalido_y_metadato(self):
+        _escribir_csv(os.path.join(self.base_dir, "raw", "01-12-2026.csv"), self.ENC_MEET,
+                      [["a", "b", "jperez@ejemplo.test", "3 h"]])
+        malo = subprocess.run(
+            [sys.executable, SCRIPT_PATH, "lista.csv", "01-12-2026", "--minimo", "0"],
+            cwd=self.base_dir, capture_output=True, text=True,
+            env=dict(os.environ, PYTHONPATH=REPO_ROOT),
+        )
+        self.assertNotEqual(malo.returncode, 0)
+        self.assertIn("mayor que 0", malo.stderr)
+        ok = subprocess.run(
+            [sys.executable, SCRIPT_PATH, "lista.csv", "01-12-2026", "--minimo", "150"],
+            cwd=self.base_dir, capture_output=True, text=True,
+            env=dict(os.environ, PYTHONPATH=REPO_ROOT),
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        filas = _leer_csv(os.path.join(self.base_dir, "reportes", "01-12-2026.csv"))
+        self.assertEqual(filas[0][0], asistencia.ETIQUETA_TIEMPO_MINIMO)
+        self.assertIn("150 min", filas[0][1])
+
+    def test_cli_lista_en_raw(self):
+        os.makedirs(os.path.join(self.base_dir, "raw"))
+        os.replace(os.path.join(self.base_dir, "lista.csv"), os.path.join(self.base_dir, "raw", "lista.csv"))
+        _escribir_csv(os.path.join(self.base_dir, "raw", "01-12-2026.csv"), self.ENC_MEET,
+                      [["a", "b", "jperez@ejemplo.test", "3 h"]])
+        r = subprocess.run(
+            [sys.executable, SCRIPT_PATH, "lista.csv", "01-12-2026"],
+            cwd=self.base_dir, capture_output=True, text=True,
+            env=dict(os.environ, PYTHONPATH=REPO_ROOT),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    # 8
+    def test_busqueda_por_nombre_completo(self):
+        self._ingestar("01-12-2026", [["a", "b", "jperez@ejemplo.test", "3 h"]])
+        for q in ("Pérez Gómez José", "jose luis perez", "perez jose"):
+            self.assertEqual(len(asistencia.listar_participantes(q=q, base_dir=self.base_dir)), 1, q)
+            self.assertEqual(len(asistencia.consultar_estudiantes(q=q, base_dir=self.base_dir)["estudiantes"]), 1, q)
+            self.assertEqual(len(asistencia.obtener_matriz(q=q, base_dir=self.base_dir)["filas"]), 1, q)
+            self.assertEqual(len(asistencia.obtener_reporte("01-12-2026", q=q, base_dir=self.base_dir)["registros"]), 1, q)
+        self.assertEqual(len(asistencia.listar_participantes(q="perez quispe", base_dir=self.base_dir)), 0)
+
+    # 9
+    def test_minimo_inferido_solo_de_obs_automaticas_de_f(self):
+        rep = os.path.join(self.base_dir, "reportes")
+        os.makedirs(rep)
+        enc = ["Nombre", "Apellido", "Correo", "Permanencia", "Asistencia", "Observaciones"]
+        _escribir_csv(os.path.join(rep, "01-12-2026.csv"), enc, [
+            ["A", "B", "a@ejemplo.test", "3 h 00 min", "J", "Estuvo 1 h 00 min, menos de 1 h 00 min"],
+            ["C", "D", "c@ejemplo.test", "1 h 00 min", "F", "Faltó, menos de 5 min"],
+            ["E", "F", "e@ejemplo.test", "2 h 00 min", "F", "Estuvo 2 h 00 min, menos de 2 h 30 min"],
+        ])
+        _, _, _, meta = asistencia._leer_reporte_con_meta(os.path.join(rep, "01-12-2026.csv"))
+        self.assertEqual(meta["minimo_minutos"], 150)
+        self.assertFalse(meta["minimo_explicito"])
+
+    # 10
+    def test_sobrescribir_elimina_huerfano_corto(self):
+        self._ingestar("01-12-2026", [["a", "b", "jperez@ejemplo.test", "3 h"]])
+        rep = os.path.join(self.base_dir, "reportes")
+        raw = os.path.join(self.base_dir, "raw")
+        os.replace(os.path.join(rep, "01-12-2026.csv"), os.path.join(rep, "01-12-26.csv"))
+        os.replace(os.path.join(raw, "01-12-2026.csv"), os.path.join(raw, "01-12-26.csv"))
+        lock = os.path.join(rep, ".~lock.01-12-26.csv#")
+        open(lock, "w").close()
+        self._ingestar("01-12-2026", [["a", "b", "jperez@ejemplo.test", "1 h"]], sobrescribir=True)
+        self.assertFalse(os.path.exists(os.path.join(rep, "01-12-26.csv")))
+        self.assertFalse(os.path.exists(os.path.join(raw, "01-12-26.csv")))
+        self.assertTrue(os.path.exists(os.path.join(rep, "01-12-2026.csv")))
+        self.assertTrue(os.path.exists(lock))
+        # reprocesar
+        os.replace(os.path.join(rep, "01-12-2026.csv"), os.path.join(rep, "01-12-26.csv"))
+        asistencia.reprocesar_dia("01-12-2026", base_dir=self.base_dir)
+        self.assertFalse(os.path.exists(os.path.join(rep, "01-12-26.csv")))
+
+    def test_ingesta_revierte_reporte_si_falla_raw(self):
+        original = asistencia._escribir_bytes_atomico
+
+        def falla(ruta, data):
+            raise OSError("disco lleno")
+
+        asistencia._escribir_bytes_atomico = falla
+        try:
+            with self.assertRaises(OSError):
+                self._ingestar("01-12-2026", [["a", "b", "jperez@ejemplo.test", "3 h"]])
+        finally:
+            asistencia._escribir_bytes_atomico = original
+        self.assertFalse(os.path.exists(os.path.join(self.base_dir, "reportes", "01-12-2026.csv")))
+        self.assertFalse(os.path.exists(os.path.join(self.base_dir, "raw", "01-12-2026.csv")))
+
+    # 11
+    def test_importar_combinar_preserva_columnas_extra_y_cuenta_sin_correo(self):
+        enc = ["Apellido", "Nombre", "Correo", "Grupo"]
+        _escribir_csv(os.path.join(self.base_dir, "lista.csv"), enc, [["Ana", "Soto", "ana@ejemplo.test", "G1"]])
+        entrada = _bytes_csv(enc, [
+            ["  Luis ", " Vega ", " luis@ejemplo.test ", " G2 "],
+            ["Sin", "Correo", "  ", "G3"],
+        ])
+        res = asistencia.importar_lista_csv(entrada, modo="combinar", base_dir=self.base_dir)
+        self.assertEqual(res["agregados"], 1)
+        self.assertEqual(res["omitidos_sin_correo"], 1)
+        filas = _leer_csv(os.path.join(self.base_dir, "lista.csv"))
+        self.assertEqual(filas[0], enc)
+        luis = [f for f in filas[1:] if f[2] == "luis@ejemplo.test"][0]
+        self.assertEqual(luis, ["Luis", "Vega", "luis@ejemplo.test", "G2"])
+
+    # 12
+    def test_consultar_estudiantes_deduplica_correo_en_reporte(self):
+        rep = os.path.join(self.base_dir, "reportes")
+        enc = ["Nombre", "Apellido", "Correo", "Permanencia", "Asistencia", "Observaciones"]
+        _escribir_csv(os.path.join(rep, "01-12-2026.csv"), enc, [
+            ["Uno", "X", "u@ejemplo.test", "0 h 00 min", "F", ""],
+            ["Uno", "X", "U@ejemplo.test", "3 h 00 min", "A", ""],
+        ])
+        est = asistencia.consultar_estudiantes(base_dir=self.base_dir)["estudiantes"]
+        u = [e for e in est if norm_c(e["correo"]) == "u@ejemplo.test"][0]
+        self.assertEqual(u["dias_totales"], 1)
+        mat = asistencia.obtener_matriz(base_dir=self.base_dir)["filas"]
+        m = [f for f in mat if norm_c(f["correo"]) == "u@ejemplo.test"][0]
+        self.assertEqual(u["asistencias"], m["asistencias"])
+
+    def test_rango_invertido_y_fechas_datetime(self):
+        with self.assertRaises(ValueError) as cm:
+            asistencia.consultar_estudiantes(desde="10-12-2026", hasta="01-12-2026", base_dir=self.base_dir)
+        self.assertIn("posterior", str(cm.exception))
+        self.assertEqual(asistencia.parse_fecha_str(datetime.datetime(2026, 12, 8, 15, 39)), datetime.date(2026, 12, 8))
+        self.assertEqual(asistencia.parse_fecha_str(datetime.date(2026, 12, 8)), datetime.date(2026, 12, 8))
+
+
+def norm_c(s):
+    return asistencia.norm(s)
+
+
 if __name__ == "__main__":
     unittest.main()

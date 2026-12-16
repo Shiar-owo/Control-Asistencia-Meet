@@ -190,7 +190,7 @@ Nombre,Apellido,Correo electrónico,Duración
 ```
 
 - Del informe se detectan automáticamente las columnas de correo y duración (más nombre y apellido para auditoría).
-- La duración soporta formatos de texto (`2 h 40 min`, `1 hr 5 min 30 s`, `45 min`) y `HH:MM:SS` (`02:15:00`).
+- La duración soporta texto (`2 h 40 min`, `1 hr 5 min 30 s`, `45 min`, `1.5 h`, `1,5 h`, `1h30m`, unidades en inglés) y `HH:MM:SS` (`02:15:00`). `--minimo` debe ser mayor que 0.
 - Los CSV pueden estar delimitados por coma (`,`), punto y coma (`;`) o tabulación (`\t`) y se leen/escriben en `utf-8-sig` para compatibilidad directa con LibreOffice y Excel.
 
 **`reportes/DD-MM-YYYY.csv`** (ejemplo de salida):

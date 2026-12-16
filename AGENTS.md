@@ -99,7 +99,7 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
   - Columnas detectadas por palabras clave normalizadas (`_resolver_columnas()` / `primera_columna()` sin reutilizar índices), sin importar el orden:
     - Informe de Meet: `correo` (`correo`, `email`, `e-mail`), `duracion`/`duration`/`tiempo`, y opcionalmente `nombre`/`first name` y `apellido`/`last name`.
     - Lista base: `nombre`, `apellido` y correo (`correo`, `email`, `e-mail`).
-  - `parse_duracion()` soporta formato `HH:MM:SS` (ej. `02:15:00`) y texto (ej. `2 h 40 min`, `1 hr 5 min 30 s`, `45 min`).
+  - `parse_duracion()` soporta formato `HH:MM:SS` (ej. `02:15:00`) y texto (ej. `2 h 40 min`, `1 hr 5 min 30 s`, `45 min`), además de decimales (`1.5 h`, `1,5 h`), unidades en inglés (`hour`, `minute`, `sec`) y formato compacto (`1h30m`).
   - Toda escritura a disco (`escribir_csv_atomico()`, `_escribir_bytes_atomico()`) usa archivos temporales en el mismo directorio y `os.replace()`.
 - **Alertas, consolidado y respaldos**:
   - `consultar_estudiantes()` marca `alerta_faltas = True` cuando `racha_faltas_actual >= 2` o `faltas >= 3`.
@@ -141,3 +141,11 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
 
 - `parse_duracion()` devuelve `float` (los segundos suman `s / 60`), mientras que `fmt()` redondea al minuto más cercano (`int(round(minutos))`). Un valor como `154.8` min se evalúa como `F` (`< 155`) pero se muestra como `2 h 35 min`; tener en cuenta este caso borde si se modifica la comparación o el formateo.
 - En el CLI (`script_asistencia.py`), `ruta_entrada()` y `ruta_salida()` operan por defecto sobre `base_dir="."` (el `cwd`), mientras que en `app.py` puede especificarse con `--base-dir`.
+
+## 10. Notas de la auditoría del núcleo
+
+- Búsqueda `q`: todos los tokens deben aparecer (en cualquier orden) en apellidos, nombres o correo (y observaciones en reportes).
+- "Casi llegó" usa la permanencia redondeada al minuto, igual en `evaluar_asistencia()` y `obtener_reporte()`.
+- `raw/` y `reportes/` se indexan con el mismo criterio (`_indexar_csv_por_fecha()`); al sobrescribir/reprocesar se elimina el huérfano `DD-MM-YY.csv`. La ingesta escribe primero el reporte y lo revierte si falla el raw.
+- `importar_lista_csv()` devuelve además `omitidos_sin_correo`; en modo `combinar` conserva columnas extra por encabezado.
+- `agregar_participante()` crea `lista.csv` (`Nombre,Apellido,Correo`) si no existe. `--minimo` del CLI debe ser > 0. `desde > hasta` lanza `ValueError`.

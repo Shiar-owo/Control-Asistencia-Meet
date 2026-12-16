@@ -65,7 +65,12 @@ def fmt_fecha_con_dia(fecha):
 
 
 def parse_duracion(texto):
-    """Convierte '2 h 3 min', '1 hr 5 min 30 s', '45 min' o '02:15:00' a minutos (float)."""
+    """Convierte duraciones a minutos (float).
+
+    Soporta '02:15:00', '2 h 3 min', '1 hr 5 min 30 s', '45 min', decimales
+    ('1.5 h', '1,5 h', '45,5 min'), unidades en inglés (hour/minute/second/sec)
+    y formato compacto ('1h30m').
+    """
     t = norm(texto)
     if not t:
         return 0.0
@@ -73,16 +78,19 @@ def parse_duracion(texto):
     if m:
         h, mi, s = map(int, m.groups())
         return float(h * 60 + mi + s / 60.0)
-    h = re.search(r"(\d+)\s*(?:horas?|hrs?|h)\b", t)
-    mi = re.search(r"(\d+)\s*(?:minutos?|mins?|m)\b", t)
-    s = re.search(r"(\d+)\s*(?:segundos?|segs?|s)\b", t)
+    t = re.sub(r"(?<=\d),(?=\d)", ".", t)
+    num = r"(?<![\d.])(\d+(?:\.\d+)?)\s*"
+    fin = r"(?![a-z])"
+    h = re.search(num + r"(?:horas?|hours?|hrs?|h)" + fin, t)
+    mi = re.search(num + r"(?:minutos?|minutes?|mins?|m)" + fin, t)
+    s = re.search(num + r"(?:segundos?|seconds?|segs?|secs?|s)" + fin, t)
     total = 0.0
     if h:
-        total += int(h.group(1)) * 60
+        total += float(h.group(1)) * 60
     if mi:
-        total += int(mi.group(1))
+        total += float(mi.group(1))
     if s:
-        total += int(s.group(1)) / 60.0
+        total += float(s.group(1)) / 60.0
     return total
 
 
@@ -135,7 +143,7 @@ def _detectar_dialecto(muestra):
         else:
             delim = ","
 
-    qchar = (getattr(sniffed, "quotechar", '"') or '"') if sniffed is not None else '"'
+    qchar = '"'
     skip_ws = getattr(sniffed, "skipinitialspace", False) if sniffed is not None else False
 
     class _DialectoCSV(csv.excel):
@@ -281,8 +289,10 @@ def fecha_de_nombre(nombre):
 
 
 def parse_fecha_str(texto):
-    """Convierte DD-MM-YYYY, YYYY-MM-DD o DD-MM-YY a datetime.date o lanza ValueError."""
-    if isinstance(texto, datetime.date) and not isinstance(texto, datetime.datetime):
+    """Convierte DD-MM-YYYY, YYYY-MM-DD, DD-MM-YY (o date/datetime) a datetime.date o lanza ValueError."""
+    if isinstance(texto, datetime.datetime):
+        return texto.date()
+    if isinstance(texto, datetime.date):
         return texto
     s = (texto or "").strip()
     m = re.fullmatch(r"(\d{2})-(\d{2})-(\d{4})", s)
@@ -347,13 +357,62 @@ def ruta_salida(ruta_informe, base_dir="."):
     return os.path.join(reportes_dir, nombre_archivo_fecha(fecha))
 
 
+def _indexar_csv_por_fecha(carpeta):
+    """Indexa los CSV de una carpeta por fecha deducida del nombre.
+
+    Criterio único para raw/ y reportes/: ignora ocultos, bloqueos y consolidados,
+    extensión insensible a mayúsculas y desempate determinista
+    (DD-MM-YYYY.csv, luego DD-MM-YY.csv, luego otros nombres en orden alfabético).
+    Devuelve {fecha: (prioridad, nombre, ruta)}.
+    """
+    if not os.path.isdir(carpeta):
+        return {}
+    por_fecha = {}
+    for nombre in sorted(os.listdir(carpeta)):
+        bajo = nombre.lower()
+        if nombre.startswith(".") or bajo.startswith("consolidado_"):
+            continue
+        if not bajo.endswith(".csv"):
+            continue
+        ruta = os.path.join(carpeta, nombre)
+        if not os.path.isfile(ruta):
+            continue
+        fecha = fecha_de_nombre(nombre)
+        if fecha is None:
+            continue
+        if re.fullmatch(r"\d{2}-\d{2}-\d{4}\.csv", bajo):
+            prioridad = 0
+        elif re.fullmatch(r"\d{2}-\d{2}-\d{2}\.csv", bajo):
+            prioridad = 1
+        else:
+            prioridad = 2
+        actual = por_fecha.get(fecha)
+        if actual is None or (prioridad, nombre) < (actual[0], actual[1]):
+            por_fecha[fecha] = (prioridad, nombre, ruta)
+    return por_fecha
+
+
 def _buscar_por_fecha_en_carpeta(carpeta, fecha):
-    f = parse_fecha_str(fecha) if isinstance(fecha, str) else fecha
-    for nombre in (f"{f:%d-%m-%Y}.csv", f"{f:%d-%m-%y}.csv"):
-        candidato = os.path.join(carpeta, nombre)
-        if os.path.isfile(candidato):
-            return candidato
-    return None
+    f = parse_fecha_str(fecha)
+    info = _indexar_csv_por_fecha(carpeta).get(f)
+    return info[2] if info else None
+
+
+def _eliminar_huerfanos_fecha(carpeta, fecha):
+    """Elimina archivos históricos DD-MM-YY.csv equivalentes al canónico DD-MM-YYYY.csv."""
+    if not os.path.isdir(carpeta):
+        return
+    for nombre in os.listdir(carpeta):
+        if nombre.startswith("."):
+            continue
+        if not re.fullmatch(r"\d{2}-\d{2}-\d{2}\.csv", nombre.lower()):
+            continue
+        if fecha_de_nombre(nombre) != fecha:
+            continue
+        try:
+            os.unlink(os.path.join(carpeta, nombre))
+        except OSError:
+            pass
 
 
 def buscar_raw_por_fecha(fecha, base_dir="."):
@@ -445,6 +504,18 @@ def cargar_participantes(ruta):
     return enc, datos, nom_i, ape_i, cor_i
 
 
+def _coincide_busqueda(q, *campos):
+    """True si todos los tokens de q aparecen (en cualquier orden) en el texto de los campos.
+
+    Permite buscar por nombre completo ('apellidos nombres' o 'nombres apellidos').
+    """
+    tokens = norm(q).split()
+    if not tokens:
+        return True
+    texto = " ".join(norm(c) for c in campos)
+    return all(tk in texto for tk in tokens)
+
+
 def _tokens_nombre(texto):
     return {
         t for t in re.findall(r"[a-z0-9]+", norm(texto))
@@ -488,6 +559,18 @@ def _calcular_fuera_de_lista(detallado_raw, correos_lista, registros):
     return fuera
 
 
+def _es_casi_llego(estado, minutos, minimo, margen_casi, obs=""):
+    """Regla única de 'casi llegó': F con permanencia (redondeada al minuto) en [minimo-margen, minimo).
+
+    Se usa el minuto redondeado porque es lo que queda guardado en el reporte
+    ('Permanencia'), de modo que evaluar y releer el reporte den el mismo resultado.
+    """
+    if estado != "F" or minutos is None or norm(obs).startswith("no aparece"):
+        return False
+    redondeado = int(round(minutos))
+    return (minimo - margen_casi) <= redondeado < minimo
+
+
 def evaluar_asistencia(ruta_lista_csv, ruta_informe_csv, minimo=MINUTOS_MINIMOS, margen_casi=MARGEN_CASI_MINUTOS):
     """Evalúa la asistencia cruzando lista.csv con el informe de Meet solo por correo normalizado."""
     detallado = cargar_informe_detallado(ruta_informe_csv)
@@ -508,7 +591,7 @@ def evaluar_asistencia(ruta_lista_csv, ruta_informe_csv, minimo=MINUTOS_MINIMOS,
             obs = f"Estuvo {fmt(minutos)}, menos de {fmt(minimo)}"
         else:
             obs = ""
-        casi_llego = minutos is not None and (minimo - margen_casi) <= minutos < minimo
+        casi_llego = _es_casi_llego(estado, minutos, minimo, margen_casi, obs)
         perm_str = fmt(minutos or 0)
         fila_csv = fila + [perm_str, estado, obs]
         reg = {
@@ -608,8 +691,25 @@ def ingestar_informe(
             except OSError:
                 pass
 
-    _escribir_bytes_atomico(raw_ruta, data)
+    previo = None
+    if os.path.isfile(reporte_ruta):
+        with open(reporte_ruta, "rb") as f:
+            previo = f.read()
     escribir_reporte_csv(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"], minimo)
+    try:
+        _escribir_bytes_atomico(raw_ruta, data)
+    except Exception:
+        # Revertir el reporte para no dejar reporte sin raw o datos mezclados.
+        try:
+            if previo is not None:
+                _escribir_bytes_atomico(reporte_ruta, previo)
+            elif os.path.exists(reporte_ruta):
+                os.unlink(reporte_ruta)
+        except OSError:
+            pass
+        raise
+    _eliminar_huerfanos_fecha(os.path.join(base_dir, "raw"), fecha)
+    _eliminar_huerfanos_fecha(os.path.join(base_dir, "reportes"), fecha)
 
     return {
         "conflicto": False,
@@ -638,6 +738,7 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
     archivo = nombre_archivo_fecha(fecha)
     reporte_ruta = os.path.join(base_dir, "reportes", archivo)
     escribir_reporte_csv(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"], minimo)
+    _eliminar_huerfanos_fecha(os.path.join(base_dir, "reportes"), fecha)
     return {
         "conflicto": False,
         "fecha": f"{fecha:%d-%m-%Y}",
@@ -660,30 +761,7 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
 
 def _descubrir_reportes(base_dir="."):
     """Lista reportes válidos en reportes/ ordenados cronológicamente (prioriza DD-MM-YYYY.csv)."""
-    reportes_dir = os.path.join(base_dir, "reportes")
-    if not os.path.isdir(reportes_dir):
-        return []
-    por_fecha = {}
-    for nombre in os.listdir(reportes_dir):
-        if nombre.startswith(".") or nombre.startswith(".~lock.") or nombre == ".gitkeep" or nombre.startswith("consolidado_"):
-            continue
-        if not nombre.lower().endswith(".csv"):
-            continue
-        ruta = os.path.join(reportes_dir, nombre)
-        if not os.path.isfile(ruta):
-            continue
-        fecha = fecha_de_nombre(nombre)
-        if fecha is None:
-            continue
-        if re.fullmatch(r"\d{2}-\d{2}-\d{4}\.csv", nombre):
-            prioridad = 0
-        elif re.fullmatch(r"\d{2}-\d{2}-\d{2}\.csv", nombre):
-            prioridad = 1
-        else:
-            prioridad = 2
-        actual = por_fecha.get(fecha)
-        if actual is None or prioridad < actual[0]:
-            por_fecha[fecha] = (prioridad, nombre, ruta)
+    por_fecha = _indexar_csv_por_fecha(os.path.join(base_dir, "reportes"))
     return [(fecha, info[1], info[2]) for fecha, info in sorted(por_fecha.items(), key=lambda kv: kv[0])]
 
 
@@ -742,13 +820,18 @@ def _leer_reporte_con_meta(ruta):
         raise ValueError(f"El reporte '{ruta}' no tiene columnas de correo o asistencia.")
 
     if minimo_minutos is None and cols["obs"] is not None:
+        # Solo observaciones automáticas de filas F: 'Estuvo H h MM min, menos de H h MM min'.
         for fila in datos:
+            if fila[cols["asis"]].strip().upper() != "F":
+                continue
             obs_txt = norm(fila[cols["obs"]])
-            m_obs = re.search(r"menos de\s+(.+)$", obs_txt)
+            m_obs = re.fullmatch(
+                r"estuvo \d+ h \d{2} min, menos de (\d+) h (\d{2}) min", obs_txt
+            )
             if m_obs:
-                dur = parse_duracion(m_obs.group(1))
+                dur = int(m_obs.group(1)) * 60 + int(m_obs.group(2))
                 if dur > 0:
-                    minimo_minutos = int(round(dur))
+                    minimo_minutos = dur
                     break
 
     return enc, datos, cols, {
@@ -774,11 +857,7 @@ def _extraer_registros_reporte(datos, cols, margen_casi=MARGEN_CASI_MINUTOS, min
         minutos = round(parse_duracion(perm_str), 2)
         asistencia = fila[cols["asis"]].strip().upper()
         obs = fila[cols["obs"]].strip() if cols["obs"] is not None else ""
-        casi_llego = (
-            asistencia == "F"
-            and (minimo_ref - margen_casi) <= minutos < minimo_ref
-            and not norm(obs).startswith("no aparece")
-        )
+        casi_llego = _es_casi_llego(asistencia, minutos, minimo_ref, margen_casi, obs)
         registros.append({
             "apellidos": apellidos,
             "nombres": nombres,
@@ -867,13 +946,9 @@ def obtener_reporte(
             raise ValueError(f"Estado de filtro inválido: '{estado}'.")
 
     if q and q.strip():
-        qn = norm(q)
         filtrados = [
             r for r in filtrados
-            if qn in norm(r["apellidos"])
-            or qn in norm(r["nombres"])
-            or qn in norm(r["correo"])
-            or qn in norm(r["observaciones"])
+            if _coincide_busqueda(q, r["apellidos"], r["nombres"], r["correo"], r["observaciones"])
         ]
 
     ruta_raw = buscar_raw_por_fecha(fecha, base_dir=base_dir)
@@ -960,6 +1035,10 @@ def actualizar_registro(fecha_str, correo, estado, observacion, base_dir="."):
 def _filtrar_reportes_rango(desde=None, hasta=None, base_dir="."):
     d_desde = parse_fecha_str(desde) if desde else None
     d_hasta = parse_fecha_str(hasta) if hasta else None
+    if d_desde is not None and d_hasta is not None and d_desde > d_hasta:
+        raise ValueError(
+            f"Rango de fechas inválido: 'desde' ({d_desde:%d-%m-%Y}) es posterior a 'hasta' ({d_hasta:%d-%m-%Y})."
+        )
     reportes = _descubrir_reportes(base_dir=base_dir)
     resultado = []
     for fecha, nombre, ruta in reportes:
@@ -1019,10 +1098,12 @@ def consultar_estudiantes(
 
     for fecha, _, ruta in reportes:
         _, datos, cols = _leer_reporte_csv(ruta)
+        por_correo = {}
         for reg in _extraer_registros_reporte(datos, cols):
             c_norm = norm(reg["correo"])
-            if not c_norm:
-                continue
+            if c_norm:
+                por_correo[c_norm] = reg  # un registro por correo y día (como obtener_matriz)
+        for c_norm, reg in por_correo.items():
             if c_norm not in acum:
                 acum[c_norm] = {
                     "apellidos": reg["apellidos"],
@@ -1063,10 +1144,9 @@ def consultar_estudiantes(
         })
 
     if q and q.strip():
-        qn = norm(q)
         estudiantes = [
             e for e in estudiantes
-            if qn in norm(e["apellidos"]) or qn in norm(e["nombres"]) or qn in norm(e["correo"])
+            if _coincide_busqueda(q, e["apellidos"], e["nombres"], e["correo"])
         ]
     if min_faltas is not None:
         mf = int(min_faltas)
@@ -1192,10 +1272,9 @@ def obtener_matriz(desde=None, hasta=None, q=None, base_dir="."):
         })
 
     if q and q.strip():
-        qn = norm(q)
         filas = [
             fila for fila in filas
-            if qn in norm(fila["apellidos"]) or qn in norm(fila["nombres"]) or qn in norm(fila["correo"])
+            if _coincide_busqueda(q, fila["apellidos"], fila["nombres"], fila["correo"])
         ]
 
     filas.sort(key=lambda r: (norm(r["apellidos"]), norm(r["nombres"])))
@@ -1278,10 +1357,9 @@ def listar_participantes(q=None, base_dir="."):
         for fila in datos
     ]
     if q and q.strip():
-        qn = norm(q)
         participantes = [
             p for p in participantes
-            if qn in norm(p["apellidos"]) or qn in norm(p["nombres"]) or qn in norm(p["correo"])
+            if _coincide_busqueda(q, p["apellidos"], p["nombres"], p["correo"])
         ]
     participantes.sort(key=lambda p: (norm(p["apellidos"]), norm(p["nombres"])))
     return participantes
@@ -1314,7 +1392,13 @@ def _validar_datos_participante(apellidos, nombres, correo):
 def agregar_participante(apellidos, nombres, correo, base_dir="."):
     """Agrega un participante único a lista.csv previo respaldo y escritura atómica."""
     ape, nom, cor = _validar_datos_participante(apellidos, nombres, correo)
-    ruta = ruta_lista(base_dir=base_dir)
+    try:
+        ruta = ruta_lista(base_dir=base_dir)
+    except FileNotFoundError:
+        # Primera vez: crear lista.csv con el encabezado estándar.
+        ruta = os.path.join(base_dir, "lista.csv")
+        escribir_csv_atomico(ruta, ["Nombre", "Apellido", "Correo"], [[ape, nom, cor]])
+        return {"apellidos": ape, "nombres": nom, "correo": cor}
     enc, datos, nom_i, ape_i, cor_i = cargar_participantes(ruta)
     cor_norm = norm(cor)
     if any(norm(fila[cor_i]) == cor_norm for fila in datos):
@@ -1419,10 +1503,12 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
     filas_validas = []
     vistos_in = set()
     omitidos = 0
+    sin_correo = 0
     for fila in datos_in:
-        cor_val = (fila[cor_in] or "").strip()
-        cor_norm = norm(cor_val)
+        fila = [(c or "").strip() for c in fila]
+        cor_norm = norm(fila[cor_in])
         if not cor_norm:
+            sin_correo += 1
             continue
         if cor_norm in vistos_in:
             omitidos += 1
@@ -1449,7 +1535,12 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
     if modo_norm == "combinar" and ruta_existente:
         enc_ex, datos_ex, nom_ex, ape_ex, cor_ex = cargar_participantes(ruta_existente)
         correos_ex = {norm(f[cor_ex]) for f in datos_ex if norm(f[cor_ex])}
-        final_rows = list(datos_ex)
+        final_rows = [[(c or "").strip() for c in f] for f in datos_ex]
+        idx_in = {}
+        for j, h in enumerate(enc_in):
+            idx_in.setdefault(norm(h), j)
+        claves_in = {nom_in, ape_in, cor_in}
+        claves_ex = {nom_ex, ape_ex, cor_ex}
         agregados = 0
         for fila in filas_validas:
             cor_norm = norm(fila[cor_in])
@@ -1458,9 +1549,15 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
                 continue
             correos_ex.add(cor_norm)
             nueva = [""] * len(enc_ex)
-            nueva[nom_ex] = (fila[nom_in] or "").strip()
-            nueva[ape_ex] = (fila[ape_in] or "").strip()
-            nueva[cor_ex] = (fila[cor_in] or "").strip()
+            nueva[nom_ex] = fila[nom_in]
+            nueva[ape_ex] = fila[ape_in]
+            nueva[cor_ex] = fila[cor_in]
+            for j, h in enumerate(enc_ex):
+                if j in claves_ex:
+                    continue
+                k = idx_in.get(norm(h))
+                if k is not None and k not in claves_in:
+                    nueva[j] = fila[k]
             final_rows.append(nueva)
             agregados += 1
         final_rows.sort(key=lambda r: (norm(r[nom_ex]), norm(r[ape_ex])))
@@ -1476,6 +1573,7 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
         "total": len(final_rows),
         "agregados": agregados,
         "omitidos_duplicados": omitidos,
+        "omitidos_sin_correo": sin_correo,
         "respaldo": respaldo_nombre,
         "ruta": destino,
         "participantes": listar_participantes(base_dir=base_dir),
@@ -1539,7 +1637,7 @@ def _es_csv_meet_compatible(ruta):
 
 
 def escanear_descargas(base_dir=".", downloads_dir=None, limite=15):
-    """Lista los CSV recientes compatibles con Meet o con fecha en el nombre en Descargas."""
+    """Lista los CSV recientes de Descargas con formato Meet (o nombre típico 'Informe de asistencia')."""
     carpeta = downloads_dir or detectar_carpeta_descargas()
     if not carpeta or not os.path.isdir(carpeta):
         return {"carpeta": carpeta or "", "archivos": []}
@@ -1568,7 +1666,8 @@ def escanear_descargas(base_dir=".", downloads_dir=None, limite=15):
     for mtime, tamano, nombre, ruta in candidatos:
         fecha = fecha_de_nombre(nombre)
         compatible = _es_csv_meet_compatible(ruta)
-        if not compatible and fecha is None:
+        tipico = norm(nombre).startswith("informe de asistencia")
+        if not compatible and not tipico:
             continue
         ya_procesado = False
         if fecha is not None:
