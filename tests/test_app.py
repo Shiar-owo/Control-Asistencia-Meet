@@ -754,6 +754,103 @@ class TestAppIntegracion(unittest.TestCase):
         self.assertIn("abierto", res["error"])
         self.assertIn("Excel", res["error"])
 
+    # 12. Seguridad: Host, Origin, Content-Type y cabeceras
+    def _raw_http(self, metodo, ruta, headers=None, cuerpo=None):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.putrequest(metodo, ruta, skip_host=True, skip_accept_encoding=True)
+            hdrs = {"Host": f"127.0.0.1:{self.port}"}
+            hdrs.update(headers or {})
+            for k, v in hdrs.items():
+                if v is not None:
+                    conn.putheader(k, v)
+            if cuerpo is not None:
+                conn.putheader("Content-Length", str(len(cuerpo)))
+            conn.endheaders(cuerpo)
+            resp = conn.getresponse()
+            return resp.status, dict(resp.getheaders()), resp.read()
+        finally:
+            conn.close()
+
+    def test_host_invalido_403_y_hosts_locales_ok(self):
+        status, _, _ = self._raw_http("GET", "/api/config", {"Host": "evil.example.com"})
+        self.assertEqual(status, 403)
+        status, _, _ = self._raw_http("GET", "/api/config", {"Host": f"127.0.0.1:{self.port + 1}"})
+        self.assertEqual(status, 403)
+        for host in (f"localhost:{self.port}", f"127.0.0.1:{self.port}"):
+            status, hdrs, _ = self._raw_http("GET", "/api/config", {"Host": host})
+            self.assertEqual(status, 200)
+            self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(hdrs.get("X-Frame-Options"), "DENY")
+
+    def test_origin_ajeno_y_content_type_en_mutaciones(self):
+        cuerpo = json.dumps({"apellidos": "Prueba Uno", "nombres": "Ana", "correo": "ana@ejemplo.test"}).encode()
+        json_ct = {"Content-Type": "application/json"}
+        status, _, _ = self._raw_http("POST", "/api/lista", {**json_ct, "Origin": "http://evil.example.com"}, cuerpo)
+        self.assertEqual(status, 403)
+        status, _, _ = self._raw_http("POST", "/api/lista", {**json_ct, "Origin": "null"}, cuerpo)
+        self.assertEqual(status, 403)
+        status, _, _ = self._raw_http("POST", "/api/lista", {**json_ct, "Referer": "http://evil.example.com/x"}, cuerpo)
+        self.assertEqual(status, 403)
+        status, _, _ = self._raw_http("POST", "/api/lista", {"Content-Type": "text/plain"}, cuerpo)
+        self.assertEqual(status, 415)
+        status, _, _ = self._raw_http(
+            "POST", "/api/lista", {**json_ct, "Origin": f"http://127.0.0.1:{self.port}"}, cuerpo
+        )
+        self.assertEqual(status, 201)
+        # /api/apagar sin cuerpo también valida Origin
+        status, _, _ = self._raw_http("POST", "/api/apagar", {"Origin": "http://evil.example.com"}, b"")
+        self.assertEqual(status, 403)
+
+    def test_cuerpo_excesivo_413_y_descarga_no_csv(self):
+        with patch.object(app, "MAX_BODY_BYTES", 100):
+            status, hdrs, _ = self._raw_http(
+                "POST", "/api/lista", {"Content-Type": "application/json"}, b"{" + b" " * 500 + b"}"
+            )
+        self.assertEqual(status, 413)
+        self.assertEqual(hdrs.get("Connection"), "close")
+        with open(os.path.join(self.downloads_dir, "notas.txt"), "w", encoding="utf-8") as f:
+            f.write("x")
+        status, _, res = self._request_json("POST", "/api/procesar", {"desde_descargas": ["notas.txt"]})
+        self.assertEqual(status, 400)
+        with open(os.path.join(self.downloads_dir, "grande.csv"), "w", encoding="utf-8") as f:
+            f.write("a" * 200)
+        with patch.object(app, "MAX_BODY_BYTES", 100):
+            status, _, res = self._request_json("POST", "/api/procesar", {"desde_descargas": ["grande.csv"]})
+        self.assertEqual(status, 413)
+
+    def test_apagar_drena_cuerpo_y_parse_int(self):
+        with self.assertRaises(app._HttpError):
+            app._parse_int(1.5, "x")
+        self.assertEqual(app._parse_int(2.0, "x"), 2)
+        status, _, res = self._request_json("POST", "/api/apagar", {})
+        self.assertEqual(status, 200)
+
+    def test_abrir_sin_xdg_open_da_501_y_session_nueva(self):
+        with patch("app.platform.system", return_value="Linux"), \
+                patch("app.subprocess.Popen", side_effect=FileNotFoundError()):
+            with self.assertRaises(app.ErrorAbrirSistema):
+                app.abrir_en_sistema("/tmp")
+        with patch("app.platform.system", return_value="Linux"), patch("app.subprocess.Popen") as popen:
+            app.abrir_en_sistema("/tmp")
+        self.assertTrue(popen.call_args.kwargs.get("start_new_session"))
+        with patch("app.abrir_en_sistema", side_effect=app.ErrorAbrirSistema("sin xdg-open")):
+            status, _, res = self._request_json("POST", "/api/abrir", {"tipo": "carpeta_raw"})
+        self.assertEqual(status, 501)
+
+    def test_permission_error_en_get_mensaje_generico(self):
+        with patch("asistencia.listar_dias", side_effect=PermissionError("locked")):
+            status, _, res = self._request_json("GET", "/api/dias")
+        self.assertEqual(status, 409)
+        self.assertNotIn("Excel", res["error"])
+
+    def test_helpers_host_y_url(self):
+        self.assertEqual(app._separar_host_puerto("[::1]:8000"), ("[::1]", 8000))
+        self.assertEqual(app._separar_host_puerto("LocalHost:80"), ("localhost", 80))
+        self.assertEqual(app._host_para_url("0.0.0.0"), "127.0.0.1")
+        self.assertFalse(app.ServidorAsistencia.allow_reuse_address and os.name == "nt")
+
 
 if __name__ == "__main__":
     unittest.main()

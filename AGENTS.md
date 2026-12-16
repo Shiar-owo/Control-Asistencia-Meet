@@ -115,7 +115,9 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
   - Endpoints `POST`: `/api/procesar` (acepta archivos en base64 o nombres en `desde_descargas`), `/api/reprocesar`, `/api/consolidado/abrir`, `/api/lista`, `/api/lista/importar` (modos `reemplazar` y `combinar`), `/api/abrir` (`reporte`, `raw`, `carpeta_reportes`, `carpeta_raw`), `/api/apagar`.
   - Endpoints `PUT` / `PATCH` / `DELETE`: `PUT /api/lista`, `PATCH /api/reporte/registro`, `DELETE /api/lista`.
 - **Seguridad y apertura local**:
-  - Límite de cuerpo JSON: `MAX_BODY_BYTES = 20 * 1024 * 1024` (20 MB).
+  - Límite de cuerpo JSON: `MAX_BODY_BYTES = 20 * 1024 * 1024` (20 MB). Exceso → HTTP 413 con cierre de conexión; `desde_descargas` solo admite `.csv` y aplica el mismo límite.
+  - Anti CSRF/DNS rebinding: se valida `Host` (127.0.0.1, localhost, [::1] y el host configurado, con el puerto real → 403); en POST/PUT/PATCH/DELETE se valida `Origin`/`Referer` (mismo host → 403) y `Content-Type: application/json` cuando hay cuerpo (415). Respuestas con `X-Content-Type-Options: nosniff` y `X-Frame-Options: DENY`.
+  - Las mutaciones se serializan con un `threading.RLock` del servidor; `abrir_en_sistema()` lanza `ErrorAbrirSistema` (HTTP 501) si falta `xdg-open`/`open`.
   - Validación estricta contra path traversal y escapes por symlinks (`_validar_sin_traversal_nombre()`, `_esta_dentro()` con `os.path.realpath()` y `os.path.commonpath()`).
   - `log_message()` silenciado para no exponer correos electrónicos en logs HTTP.
   - `abrir_en_sistema()` usa `os.startfile` (Windows), `open` (macOS) o `xdg-open` (Linux) sin descargar copias duplicadas.
