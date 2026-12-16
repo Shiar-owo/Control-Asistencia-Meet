@@ -585,8 +585,13 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
             candidato_real = os.path.realpath(os.path.join(downloads_real, nombre))
             if not _esta_dentro(downloads_real, candidato_real, estricto=True):
                 raise _HttpError(403, f"Acceso denegado: '{nombre}' está fuera de la carpeta de descargas.")
-            if not nombre.lower().endswith(".csv"):
-                raise _HttpError(400, f"Solo se admiten archivos .csv: '{nombre}'.")
+            if not asistencia.extension_informe_soportada(nombre):
+                if nombre.lower().endswith(".xls"):
+                    raise _HttpError(
+                        400,
+                        f"El formato .xls de '{nombre}' no es compatible; guárdalo como .xlsx, .ods o .csv.",
+                    )
+                raise _HttpError(400, f"Solo se admiten archivos .csv, .xlsx, .xlsm u .ods: '{nombre}'.")
             if not os.path.isfile(candidato_real):
                 raise _HttpError(404, f"No se encontró '{nombre}' en la carpeta de descargas.")
             tamano = os.path.getsize(candidato_real)

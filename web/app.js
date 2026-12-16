@@ -670,9 +670,21 @@
     const archivos = Array.from(fileList || []);
     if (!archivos.length) return;
 
+    const extensionesValidas = [".csv", ".xlsx", ".xlsm", ".ods"];
     for (const file of archivos) {
-      if (!file.name.toLowerCase().endsWith(".csv")) {
-        showToast(`Se omitió "${file.name}" porque no es un archivo .csv.`, "warning");
+      const nombreBajo = file.name.toLowerCase();
+      if (nombreBajo.endsWith(".xls")) {
+        showToast(
+          `El formato ".xls" de "${file.name}" no es compatible. Guárdalo como .xlsx, .ods o .csv.`,
+          "warning"
+        );
+        continue;
+      }
+      if (!extensionesValidas.some((ext) => nombreBajo.endsWith(ext))) {
+        showToast(
+          `Se omitió "${file.name}" porque no es un formato compatible (.csv, .xlsx, .xlsm, .ods).`,
+          "warning"
+        );
         continue;
       }
       try {
