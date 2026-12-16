@@ -2,9 +2,13 @@
 raw/*
 reportes/*
 
-# Mantener las carpetas en el repo
-!raw/.gitkeep
-!reportes/.gitkeep
+# Lista real de participantes (PII): no se versiona; usar lista.ejemplo.csv como plantilla
+lista.csv
+raw/lista.csv
+
+# Temporales y bloqueos de LibreOffice
+.tmp_*.csv
+.~lock.*
 
 # Archivos de ejemplo (datos ficticios)
 !raw/01-12-2026.csv

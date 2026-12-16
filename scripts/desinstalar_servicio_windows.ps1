@@ -15,10 +15,12 @@ if (Test-Path $ShortcutPath) {
     Write-Host "No había acceso directo de inicio automático instalado."
 }
 
-$Url = "http://${ListenHost}:${Puerto}/api/apagar"
+$HostCliente = if ($ListenHost -eq "0.0.0.0" -or $ListenHost -eq "::") { "127.0.0.1" } else { $ListenHost }
+$Base = "http://${HostCliente}:${Puerto}"
+$Url = "$Base/api/apagar"
 try {
-    Invoke-RestMethod -Uri $Url -Method Post -Body "{}" -ContentType "application/json" -TimeoutSec 2 | Out-Null
-    Write-Host "Servidor detenido ordenadamente en http://${ListenHost}:${Puerto}." -ForegroundColor Green
+    Invoke-RestMethod -Uri $Url -Method Post -Body "{}" -ContentType "application/json" -Headers @{ Origin = $Base } -TimeoutSec 2 | Out-Null
+    Write-Host "Servidor detenido ordenadamente en $Base." -ForegroundColor Green
 } catch {
-    Write-Host "El servidor no estaba en ejecución en http://${ListenHost}:${Puerto}."
+    Write-Host "El servidor no estaba en ejecución en $Base."
 }
