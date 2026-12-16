@@ -141,7 +141,7 @@
             <p class="muted">Define el umbral necesario para marcar asistencia (<code>A</code>).</p>
           </div>
           <div class="preset-chips" role="group" aria-label="Tiempos rápidos">
-            <button type="button" class="chip-btn btn-minimo-preset" data-minimo="155">2 h 35 min (Defecto)</button>
+            <button type="button" class="chip-btn btn-minimo-preset" id="btn-preset-defecto" data-minimo="155">2 h 35 min (Defecto)</button>
             <button type="button" class="chip-btn btn-minimo-preset" data-minimo="120">2 h 00 min</button>
             <button type="button" class="chip-btn btn-minimo-preset" data-minimo="90">1 h 30 min</button>
           </div>
@@ -190,7 +190,7 @@
           </div>
 
           <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra archivos CSV aquí o haz clic para seleccionar">
-            <input type="file" id="input-archivos" accept=".csv,text/csv" multiple class="sr-only">
+            <input type="file" id="input-archivos" accept=".csv,text/csv" multiple class="sr-only" tabindex="-1">
             <div class="dropzone-icon" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -407,7 +407,7 @@
 
         <div class="lista-import-grid">
           <div id="lista-dropzone" class="dropzone dropzone-compact" tabindex="0" role="button" aria-label="Arrastra el archivo CSV de lista base aquí o haz clic para seleccionar">
-            <input type="file" id="input-lista-csv" accept=".csv,text/csv" class="sr-only">
+            <input type="file" id="input-lista-csv" accept=".csv,text/csv" class="sr-only" tabindex="-1"
             <div class="dropzone-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>

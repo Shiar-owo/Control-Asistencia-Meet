@@ -434,10 +434,6 @@ code {
   gap: 18px;
 }
 
-.tab-panel.is-active {
-  display: flex;
-}
-
 /* CARDS */
 .card {
   background: var(--surface);
@@ -1291,11 +1287,6 @@ tbody tr.row-clickable {
   flex: 1 1 260px;
 }
 
-.grow-sm {
-  flex: 1 1 220px;
-  max-width: 360px;
-}
-
 .dia-picker-grid {
   display: flex;
   align-items: flex-end;
@@ -2034,6 +2025,14 @@ tbody tr.row-clickable {
   }
 
   .tabs-inner {
-    padding: 0 12px;
+    padding: 8px 12px;
   }
+}
+
+/* Botones con icono + texto en la barra superior */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
