@@ -736,6 +736,24 @@ class TestAppIntegracion(unittest.TestCase):
         finally:
             sock.close()
 
+    # 11. PermissionError (p. ej. archivo bloqueado por Excel en Windows) -> 409 legible
+    def test_permission_error_devuelve_409_legible(self):
+        with patch("asistencia.actualizar_registro", side_effect=PermissionError("locked")):
+            status, _, res = self._request_json(
+                "PATCH",
+                "/api/reporte/registro",
+                {
+                    "fecha": "08-12-2026",
+                    "correo": "lalarcon@ejemplo.test",
+                    "estado": "J",
+                    "observacion": "Prueba bloqueo",
+                },
+            )
+        self.assertEqual(status, 409)
+        self.assertIn("error", res)
+        self.assertIn("abierto", res["error"])
+        self.assertIn("Excel", res["error"])
+
 
 if __name__ == "__main__":
     unittest.main()
