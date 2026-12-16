@@ -34,6 +34,9 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 ├── asistencia.py          # Núcleo de lógica: parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y Descargas
 ├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia.py
 ├── iniciar.sh             # Lanzador rápido de la interfaz web
+├── scripts/               # Scripts de servicio systemd --user en Linux
+│   ├── instalar_servicio.sh
+│   └── desinstalar_servicio.sh
 ├── web/                   # Interfaz web local sin dependencias externas
 │   ├── index.html
 │   ├── styles.css
@@ -77,6 +80,21 @@ python3 app.py --no-browser
 ```
 
 Desde la barra superior de la interfaz también puedes abrir directamente la carpeta `reportes/` o detener el servidor de forma segura con **Apagar servidor**.
+
+#### Dejar el servidor siempre activo en Linux (`systemd --user`)
+
+Si no quieres abrir la terminal ni crear pestañas nuevas cada vez, puedes instalar el servidor como servicio de usuario en tu sesión de escritorio:
+
+```bash
+./scripts/instalar_servicio.sh
+```
+
+- Corre en segundo plano con `--no-browser` en `http://127.0.0.1:8000` (solo guárdalo en tus marcadores).
+- Al correr en tu sesión de usuario, conserva el acceso directo a **LibreOffice (`xdg-open`)**, la carpeta `reportes/` y tu carpeta de Descargas.
+- Comandos útiles:
+  - Estado y logs: `systemctl --user status asistencia-meet` / `journalctl --user -u asistencia-meet -n 30`
+  - Reiniciar / detener: `systemctl --user restart asistencia-meet` / `systemctl --user stop asistencia-meet`
+  - Desinstalar el servicio: `./scripts/desinstalar_servicio.sh`
 
 ### Funciones principales de la interfaz web
 

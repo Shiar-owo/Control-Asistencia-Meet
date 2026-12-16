@@ -8,11 +8,13 @@ utilizando únicamente la biblioteca estándar de Python.
 import argparse
 import base64
 import binascii
+import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import platform
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -724,26 +726,48 @@ def main(argv=None):
     parser.add_argument("--downloads-dir", default=None, help="Carpeta de descargas personalizada")
     args = parser.parse_args(argv)
 
-    servidor = crear_servidor(
-        host=args.host,
-        puerto=args.puerto,
-        base_dir=args.base_dir,
-        downloads_dir=args.downloads_dir,
-    )
+    try:
+        servidor = crear_servidor(
+            host=args.host,
+            puerto=args.puerto,
+            base_dir=args.base_dir,
+            downloads_dir=args.downloads_dir,
+        )
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            print(
+                f"El puerto {args.puerto} en {args.host} ya está en uso. "
+                f"Es probable que el servidor ya esté corriendo en http://{args.host}:{args.puerto}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        raise
+
     puerto_real = servidor.server_address[1]
     url = f"http://{args.host}:{puerto_real}"
-    print(f"Control de Asistencia — Google Meet disponible en {url} (Ctrl+C para detener)")
+    print(f"Control de Asistencia — Google Meet disponible en {url} (Ctrl+C para detener)", flush=True)
 
     if not args.no_browser:
         temporizador = threading.Timer(0.3, lambda: webbrowser.open(url))
         temporizador.daemon = True
         temporizador.start()
 
+    es_hilo_principal = threading.current_thread() is threading.main_thread()
+    prev_sigterm = None
+    if es_hilo_principal and hasattr(signal, "SIGTERM"):
+        def _apagar_por_senal(_signum, _frame):
+            t = threading.Thread(target=servidor.shutdown, daemon=True)
+            t.start()
+
+        prev_sigterm = signal.signal(signal.SIGTERM, _apagar_por_senal)
+
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if es_hilo_principal and prev_sigterm is not None and hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, prev_sigterm)
         servidor.server_close()
 
 
