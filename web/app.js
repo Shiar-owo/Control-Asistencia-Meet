@@ -413,11 +413,13 @@
       btnAceptar.textContent = textoBoton;
       btnAceptar.className = peligro ? "btn btn-danger" : "btn btn-primary";
 
-      state.confirmCallback = (ok) => {
-        state.confirmCallback = null;
+      if (state.confirmCallback) state.confirmCallback(false);
+      const cb = (ok) => {
+        if (state.confirmCallback === cb) state.confirmCallback = null;
         cerrarModal("modal-confirmar");
         resolve(ok);
       };
+      state.confirmCallback = cb;
       abrirModal("modal-confirmar");
       btnAceptar.focus();
     });
@@ -442,7 +444,11 @@
     } else if (tabName === "dia") {
       cargarDiasYReporte();
     } else if (tabName === "estudiante") {
-      cargarEstudiantesSidebar();
+      cargarEstudiantesSidebar().then(() => {
+        if (state.estudianteSeleccionadoCorreo && state.activeTab === "estudiante") {
+          seleccionarEstudiante(state.estudianteSeleccionadoCorreo);
+        }
+      });
     } else if (tabName === "matriz") {
       cargarResumenYMatriz();
     } else if (tabName === "lista") {
@@ -465,6 +471,11 @@
       document.getElementById("dia-reprocesar-horas").value = String(h);
       document.getElementById("dia-reprocesar-minutos").value = String(m);
       document.getElementById("btn-restaurar-minimo").textContent = `Restaurar ${fmtMinutos(def)}`;
+      const presetDef = document.getElementById("btn-preset-defecto");
+      if (presetDef) {
+        presetDef.dataset.minimo = String(def);
+        presetDef.textContent = `${fmtMinutos(def)} (Defecto)`;
+      }
       actualizarResumenMinimoSubir();
       actualizarResumenMinimoReprocesar();
 
@@ -602,7 +613,24 @@
       .join("");
   }
 
-  async function procesarDesdeDescargas(idx) {
+  const enVuelo = new Set();
+  async function conGuardia(clave, fn, boton = null) {
+    if (enVuelo.has(clave)) return undefined;
+    enVuelo.add(clave);
+    if (boton) boton.disabled = true;
+    try {
+      return await fn();
+    } finally {
+      enVuelo.delete(clave);
+      if (boton) boton.disabled = false;
+    }
+  }
+
+  function procesarDesdeDescargas(idx) {
+    return conGuardia("descargas", () => procesarDesdeDescargasInterno(idx));
+  }
+
+  async function procesarDesdeDescargasInterno(idx) {
     const minimo = actualizarResumenMinimoSubir();
     if (!minimo) {
       showToast("El tiempo mínimo debe ser de al menos 1 minuto.", "error");
@@ -678,7 +706,7 @@
     }
 
     cont.innerHTML = state.cola
-      .map((item, idx) => {
+      .map((item) => {
         const tieneFecha = Boolean(item.fechaIso);
         const dmy = tieneFecha ? isoToDmy(item.fechaIso) : "";
         const badgeFecha = tieneFecha
@@ -695,8 +723,8 @@
               </div>
             </div>
             <div class="cola-item-controls">
-              <input type="date" class="cola-fecha-input" data-idx="${idx}" value="${escapeHtml(item.fechaIso)}" aria-label="Fecha para ${escapeHtml(item.nombre)}">
-              <button type="button" class="btn btn-ghost btn-sm btn-quitar-cola" data-idx="${idx}">Quitar</button>
+              <input type="date" class="cola-fecha-input" data-id="${escapeHtml(item.id)}" value="${escapeHtml(item.fechaIso)}" aria-label="Fecha para ${escapeHtml(item.nombre)}">
+              <button type="button" class="btn btn-ghost btn-sm btn-quitar-cola" data-id="${escapeHtml(item.id)}">Quitar</button>
             </div>
           </div>
         `;
@@ -705,31 +733,49 @@
   }
 
   async function procesarCola() {
-    if (!state.cola.length) return;
+    if (!state.cola.length || state.procesandoCola) return;
     const minimo = actualizarResumenMinimoSubir();
     if (!minimo) {
       showToast("El tiempo mínimo debe ser de al menos 1 minuto.", "error");
       return;
     }
 
+    const idsEnviados = state.cola.map((item) => item.id);
     const archivosPayload = state.cola.map((item) => ({
       nombre: item.nombre,
       contenido_b64: item.contenido_b64,
       fecha: item.fechaIso ? isoToDmy(item.fechaIso) : null,
     }));
 
-    const resultado = await ejecutarProcesamiento(
-      {
-        minimo,
-        sobrescribir: false,
-        archivos: archivosPayload,
-      },
-      archivosPayload
-    );
+    const btnProc = document.getElementById("btn-procesar-cola");
+    state.procesandoCola = true;
+    if (btnProc) btnProc.disabled = true;
+    let resultado;
+    try {
+      resultado = await ejecutarProcesamiento(
+        {
+          minimo,
+          sobrescribir: false,
+          archivos: archivosPayload,
+        },
+        archivosPayload
+      );
+    } finally {
+      state.procesandoCola = false;
+      if (btnProc) btnProc.disabled = false;
+    }
 
     if (resultado && resultado.procesadosOkNombres.length) {
-      const okSet = new Set(resultado.procesadosOkNombres);
-      state.cola = state.cola.filter((item) => !okSet.has(item.nombre));
+      // Se consume un elemento de la cola por cada resultado OK (nombres repetidos no se borran de más).
+      const pendientes = resultado.procesadosOkNombres.slice();
+      const enviados = new Set(idsEnviados);
+      state.cola = state.cola.filter((item) => {
+        if (!enviados.has(item.id)) return true;
+        const pos = pendientes.indexOf(item.nombre);
+        if (pos === -1) return true;
+        pendientes.splice(pos, 1);
+        return false;
+      });
       renderCola();
     }
   }
@@ -803,6 +849,7 @@
           "success"
         );
         cargarDescargas();
+        actualizarBadgeDias();
       }
       if (errCount > 0) {
         const tieneNoDate = finales.some((r) => r.error_codigo === "NO_DATE");
@@ -822,6 +869,20 @@
       showToast(err.message, "error");
       return null;
     }
+  }
+
+  function capturarDetallesAbiertos(contId) {
+    const cont = document.getElementById(contId);
+    if (!cont) return [];
+    return Array.from(cont.querySelectorAll("details.audit-details")).map((d) => d.open);
+  }
+
+  function restaurarDetallesAbiertos(contId, abiertos) {
+    const cont = document.getElementById(contId);
+    if (!cont) return;
+    cont.querySelectorAll("details.audit-details").forEach((d, i) => {
+      if (abiertos[i]) d.open = true;
+    });
   }
 
   function renderAuditFueraDeLista(fueraLista, ocultarMonitores, switchClass) {
@@ -980,7 +1041,7 @@
       .map((res, rIdx) => {
         if (!res.ok) {
           const msg = res.conflicto
-            ? `Ya existe un reporte para la fecha ${res.fecha} y no se sobrescribió.`
+            ? `Ya existe un reporte para la fecha ${fmtFechaConDia(res.fecha)} y no se sobrescribió.`
             : res.error || "No se pudo procesar el archivo.";
           return `
             <div class="card resultado-card-error">
@@ -1225,6 +1286,9 @@
       actualizarControlesDia();
       renderDiaContenido();
     } catch (err) {
+      state.diaTodosRegistros = [];
+      state.diaReporteActual = null;
+      actualizarControlesDia();
       cont.innerHTML = `<div class="card"><p class="empty-state">${escapeHtml(err.message)}</p></div>`;
     }
   }
@@ -1244,7 +1308,11 @@
     ];
 
     const minimoFmt = rep.minimo_considerado_fmt || sum.minimo_considerado_fmt || `${fmtMinutos(state.config.minimo_defecto ?? 155)} (${state.config.minimo_defecto ?? 155} min)`;
-    const minimoNota = rep.minimo_estimado ? " (referencia por defecto)" : "";
+    const minimoNota = rep.minimo_estimado
+      ? Number(rep.minimo_considerado) === Number(state.config.minimo_defecto)
+        ? " (referencia por defecto)"
+        : " (estimado)"
+      : "";
 
     cont.innerHTML = `
       <div class="card">
@@ -1357,7 +1425,13 @@
     }
   }
 
-  async function reprocesarDiaActual() {
+  function reprocesarDiaActual() {
+    return conGuardia("reprocesar", reprocesarDiaActualInterno, document.getElementById("btn-dia-reprocesar")).finally(
+      actualizarControlesDia
+    );
+  }
+
+  async function reprocesarDiaActualInterno() {
     if (!state.diaSeleccionado || !state.diaReporteActual?.tiene_raw) return;
     const minimo = leerMinimoDeInputs("dia-reprocesar-horas", "dia-reprocesar-minutos");
     if (minimo < 1) {
@@ -1380,7 +1454,7 @@
         method: "POST",
         body: { fecha: state.diaSeleccionado, minimo },
       });
-      showToast(`Día ${state.diaSeleccionado} reprocesado con mínimo de ${fmtMinutos(minimo)}.`, "success");
+      showToast(`Día ${fmtFechaConDia(state.diaSeleccionado)} reprocesado con mínimo de ${fmtMinutos(minimo)}.`, "success");
       await cargarDiasYReporte();
     } catch (err) {
       showToast(err.message, "error");
@@ -1460,7 +1534,7 @@
       .map((est) => {
         const selected =
           normTexto(est.correo) === normTexto(state.estudianteSeleccionadoCorreo);
-        const alertaBadge = Number(est.faltas) >= 3
+        const alertaBadge = est.alerta_faltas
           ? `<span class="badge badge-casi">Alerta</span>`
           : "";
         return `
@@ -1535,6 +1609,21 @@
     const promMin = total
       ? hist.reduce((acc, h) => acc + (Number(h.minutos) || 0), 0) / total
       : 0;
+
+    // Alerta del backend (racha>=2 o faltas>=3); si el estudiante no está en la lista lateral, se replica la regla.
+    const estLista = state.estudiantesLista.find(
+      (x) => normTexto(x.correo) === normTexto(est.correo)
+    );
+    let alertaDetalle;
+    if (estLista && typeof estLista.alerta_faltas === "boolean") {
+      alertaDetalle = estLista.alerta_faltas;
+    } else {
+      let rachaActual = 0;
+      hist.forEach((h) => {
+        rachaActual = h.asistencia === "F" ? rachaActual + 1 : 0;
+      });
+      alertaDetalle = rachaActual >= 2 || faltas >= 3;
+    }
 
     const histFiltrado = state.estHistFiltro
       ? hist.filter((h) => h.asistencia === state.estHistFiltro)
@@ -1649,7 +1738,7 @@
             <p class="muted mono-text">${escapeHtml(est.correo)}</p>
           </div>
           ${
-            faltas >= 3
+            alertaDetalle
               ? `<span class="badge badge-casi">Alerta: ${faltas} faltas</span>`
               : ""
           }
@@ -1732,6 +1821,11 @@
       renderVistaResumenOMatriz();
     } catch (err) {
       showToast(`Error al cargar resumen y matriz: ${err.message}`, "error");
+      const msgErr = `<p class="empty-state">No se pudo cargar: ${escapeHtml(err.message)}</p>`;
+      ["matriz-grafico", "matriz-contenido"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = msgErr;
+      });
     }
   }
 
@@ -1892,7 +1986,7 @@
           <tbody>
             ${lista
               .map((e, i) => {
-                const alerta = Number(e.faltas) >= 3
+                const alerta = e.alerta_faltas
                   ? `<span class="badge badge-casi">Alerta</span>`
                   : "";
                 return `
@@ -2075,19 +2169,37 @@
     const modoRadio = document.querySelector('input[name="lista-import-modo"]:checked');
     const modo = modoRadio ? modoRadio.value : "reemplazar";
 
-    if (modo === "reemplazar" && state.listaParticipantes.length > 0) {
-      const ok = await pedirConfirmacion({
-        titulo: "Reemplazar lista base",
-        mensajeHtml:
-          `<p>Se reemplazará la lista actual (<strong>${state.listaParticipantes.length}</strong> participantes) usando <strong>${escapeHtml(archivo.nombre)}</strong>.</p>` +
-          `<p class="muted">Se guardará un respaldo automático previo en <code>.backups/</code>.</p>`,
-        textoBoton: "Reemplazar lista",
-      });
-      if (!ok) return;
+    const btnImport = document.getElementById("btn-importar-lista-csv");
+    if (btnImport.disabled) return;
+    btnImport.disabled = true;
+
+    if (modo === "reemplazar") {
+      // Total real de la lista (no el subconjunto filtrado por #lista-buscar).
+      let totalPrevio = null;
+      let hayLista = true;
+      try {
+        const datos = await apiJson("/api/lista");
+        totalPrevio = (datos.participantes || []).length;
+        hayLista = datos.lista_existe !== false && totalPrevio > 0;
+      } catch (_e) {
+        hayLista = true; // por seguridad, confirmar siempre
+      }
+      if (hayLista) {
+        const cuenta = totalPrevio === null ? "la lista actual" : `la lista actual (<strong>${totalPrevio}</strong> participantes)`;
+        const ok = await pedirConfirmacion({
+          titulo: "Reemplazar lista base",
+          mensajeHtml:
+            `<p>Se reemplazará ${cuenta} usando <strong>${escapeHtml(archivo.nombre)}</strong>.</p>` +
+            `<p class="muted">Se guardará un respaldo automático previo en <code>.backups/</code>.</p>`,
+          textoBoton: "Reemplazar lista",
+        });
+        if (!ok) {
+          btnImport.disabled = false;
+          return;
+        }
+      }
     }
 
-    const btnImport = document.getElementById("btn-importar-lista-csv");
-    btnImport.disabled = true;
     try {
       const res = await apiJson("/api/lista/importar", {
         method: "POST",
@@ -2101,11 +2213,14 @@
       const extraDup = res.omitidos_duplicados
         ? ` · ${res.omitidos_duplicados} duplicado(s) omitido(s)`
         : "";
+      const extraSinCorreo = res.omitidos_sin_correo
+        ? ` · ${res.omitidos_sin_correo} fila(s) omitida(s) por no tener correo`
+        : "";
       const msg =
         modo === "combinar"
-          ? `Lista combinada: +${res.agregados} nuevo(s), ${res.total} total${extraDup}.`
-          : `Lista base importada: ${res.total} participante(s)${extraDup}.`;
-      showToast(msg, "success");
+          ? `Lista combinada: +${res.agregados} nuevo(s), ${res.total} total${extraDup}${extraSinCorreo}.`
+          : `Lista base importada: ${res.total} participante(s)${extraDup}${extraSinCorreo}.`;
+      showToast(msg, res.omitidos_sin_correo ? "warning" : "success");
       await Promise.all([cargarConfig(), cargarListaBase()]);
     } catch (err) {
       showToast(err.message, "error");
@@ -2205,6 +2320,9 @@
     }
 
     const ctx = state.participanteCtx || { modo: "agregar" };
+    const btnGuardarPart = e.currentTarget.querySelector('[type="submit"]');
+    if (btnGuardarPart && btnGuardarPart.disabled) return;
+    if (btnGuardarPart) btnGuardarPart.disabled = true;
     try {
       if (ctx.modo === "editar") {
         await apiJson("/api/lista", {
@@ -2229,10 +2347,13 @@
       cargarConfig();
     } catch (err) {
       showToast(err.message, "error");
+    } finally {
+      if (btnGuardarPart) btnGuardarPart.disabled = false;
     }
   }
 
   async function eliminarParticipante(idx) {
+    if (state.eliminandoParticipante) return;
     const p = state.listaParticipantes[idx];
     if (!p) return;
     const ok = await pedirConfirmacion({
@@ -2243,6 +2364,7 @@
     });
     if (!ok) return;
 
+    state.eliminandoParticipante = true;
     try {
       await apiJson("/api/lista", {
         method: "DELETE",
@@ -2252,6 +2374,8 @@
       await cargarListaBase();
     } catch (err) {
       showToast(err.message, "error");
+    } finally {
+      state.eliminandoParticipante = false;
     }
   }
 
@@ -2289,6 +2413,9 @@
     const estado = radio ? radio.value : "F";
     const observacion = document.getElementById("justificar-observacion").value.trim();
 
+    const btnGuardar = e.currentTarget.querySelector('[type="submit"]');
+    if (btnGuardar && btnGuardar.disabled) return;
+    if (btnGuardar) btnGuardar.disabled = true;
     try {
       const resp = await apiJson("/api/reporte/registro", {
         method: "PATCH",
@@ -2300,7 +2427,7 @@
         },
       });
       cerrarModal("modal-justificar");
-      showToast(`Registro actualizado (${ctx.fecha} → ${estado}).`, "success");
+      showToast(`Registro actualizado (${fmtFechaConDia(ctx.fecha)} → ${estado}).`, "success");
 
       // Actualizar vistas relevantes
       if (ctx.ctx === "subir") {
@@ -2311,6 +2438,10 @@
           );
           if (target && resp.registro) {
             Object.assign(target, resp.registro);
+            if (target.asistencia !== "F") target.casi_llego = false;
+            resItem.resumen.casi_llego = resItem.registros.filter(
+              (r) => r.casi_llego && r.asistencia === "F"
+            ).length;
             resItem.resumen.asistencias = resItem.registros.filter((r) => r.asistencia === "A").length;
             resItem.resumen.faltas = resItem.registros.filter((r) => r.asistencia === "F").length;
             resItem.resumen.justificados = resItem.registros.filter((r) => r.asistencia === "J").length;
@@ -2332,6 +2463,8 @@
       }
     } catch (err) {
       showToast(err.message, "error");
+    } finally {
+      if (btnGuardar) btnGuardar.disabled = false;
     }
   }
 
@@ -2438,7 +2571,7 @@
     document.getElementById("cola-archivos").addEventListener("change", (e) => {
       const inp = e.target.closest(".cola-fecha-input");
       if (inp) {
-        const idx = Number(inp.dataset.idx);
+        const idx = state.cola.findIndex((it) => it.id === inp.dataset.id);
         if (state.cola[idx]) {
           state.cola[idx].fechaIso = inp.value;
           renderCola();
@@ -2448,7 +2581,8 @@
     document.getElementById("cola-archivos").addEventListener("click", (e) => {
       const btn = e.target.closest(".btn-quitar-cola");
       if (btn) {
-        state.cola.splice(Number(btn.dataset.idx), 1);
+        const id = btn.dataset.id;
+        state.cola = state.cola.filter((it) => it.id !== id);
         renderCola();
       }
     });
@@ -2493,7 +2627,9 @@
     document.getElementById("subir-resultados").addEventListener("change", (e) => {
       if (e.target.classList.contains("switch-monitores-subir")) {
         state.subirOcultarMonitores = e.target.checked;
+        const abiertos = capturarDetallesAbiertos("subir-resultados");
         renderSubirResultados();
+        restaurarDetallesAbiertos("subir-resultados", abiertos);
       }
     });
 
@@ -2580,7 +2716,9 @@
     document.getElementById("dia-contenido").addEventListener("change", (e) => {
       if (e.target.classList.contains("switch-monitores-dia")) {
         state.diaOcultarMonitores = e.target.checked;
+        const abiertos = capturarDetallesAbiertos("dia-contenido");
         renderDiaContenido();
+        restaurarDetallesAbiertos("dia-contenido", abiertos);
       }
     });
 
@@ -2768,6 +2906,10 @@
   });
 
   async function cargarDiasYReporteSilencioso() {
+    await actualizarBadgeDias();
+  }
+
+  async function actualizarBadgeDias() {
     try {
       const data = await apiJson("/api/dias");
       const dias = data.dias || [];
