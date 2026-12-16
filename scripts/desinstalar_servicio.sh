@@ -16,4 +16,5 @@ if [[ -f "${SERVICE_PATH}" ]]; then
 fi
 
 systemctl --user daemon-reload
+systemctl --user reset-failed "${SERVICE_NAME}" 2>/dev/null || true
 echo "Servicio ${SERVICE_NAME} detenido y desinstalado."

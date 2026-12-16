@@ -1,1 +1,1 @@
-python3 script_asistencia.py lista.csv raw/
+python3 script_asistencia.py lista.csv 01-12-2026.csv

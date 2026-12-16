@@ -15,7 +15,7 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 ## 2. Entorno y dependencias
 
 - **Python**: 3.7 o superior.
-- **Dependencias**: cero dependencias externas. Solo biblioteca estándar de Python (`argparse`, `base64`, `binascii`, `csv`, `datetime`, `http.server`, `json`, `os`, `platform`, `re`, `shutil`, `subprocess`, `sys`, `tempfile`, `threading`, `unicodedata`, `unittest`, `urllib.parse`, `webbrowser`) y HTML/CSS/JS vanilla en `web/`.
+- **Dependencias**: cero dependencias externas. Solo biblioteca estándar de Python (`argparse`, `base64`, `binascii`, `csv`, `datetime`, `errno`, `http.server`, `json`, `os`, `platform`, `re`, `shutil`, `signal`, `subprocess`, `sys`, `tempfile`, `threading`, `unicodedata`, `unittest`, `urllib.parse`, `webbrowser`) y HTML/CSS/JS vanilla en `web/`.
 - Mantener cero dependencias externas salvo petición explícita del usuario.
 
 ## 3. Estructura del proyecto
@@ -25,8 +25,8 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 ├── asistencia.py          # Núcleo de lógica, parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y escaneo de Descargas
 ├── script_asistencia.py   # CLI que delega en asistencia.py
 ├── app.py                 # Servidor web local (127.0.0.1:8000) + API REST JSON + apertura directa con xdg-open/open/os.startfile
-├── iniciar.sh             # Lanzador rápido en Linux/macOS (ejecuta python3 app.py "$@")
-├── iniciar.bat            # Lanzador por doble clic en Windows
+├── iniciar.sh             # Lanzador rápido en Linux/macOS (ejecuta python3 app.py reenviando "$@"; sin cd, usa su carpeta como --base-dir por defecto)
+├── iniciar.bat            # Lanzador por doble clic en Windows (pushd, prueba py -3/python/python3, reenvía argumentos; mantener CRLF)
 ├── scripts/               # Scripts de servicio en segundo plano (Linux systemd --user y Windows Startup)
 │   ├── instalar_servicio.sh
 │   ├── desinstalar_servicio.sh
@@ -36,12 +36,15 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 │   ├── index.html
 │   ├── styles.css
 │   ├── app.js
-│   └── logo.svg
+│   ├── logo.svg
+│   ├── favicon.png
+│   └── favicon.ico
 ├── tests/                 # Suite de pruebas automatizadas (unittest)
 │   ├── __init__.py
 │   ├── test_asistencia.py
 │   └── test_app.py
-├── lista.csv              # Lista base de participantes (puede estar en raíz o en raw/)
+├── lista.csv              # Lista base REAL (raíz o raw/); ignorada por git (PII)
+├── lista.ejemplo.csv      # Plantilla ficticia versionada; copiar como lista.csv
 ├── raw/                   # Informes de entrada de Google Meet (DD-MM-YYYY.csv)
 ├── reportes/              # Reportes generados (DD-MM-YYYY.csv y consolidado_*.csv); se crea automáticamente si no existe
 ├── .backups/              # Respaldos automáticos de lista.csv generados al editarla; ignorada por git
@@ -71,7 +74,9 @@ python3 script_asistencia.py lista.csv 01-12-2026 --minimo 150
 python3 -m unittest discover -s tests -v
 ```
 
-Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), `--no-browser`, `--base-dir` (defecto `.`) y `--downloads-dir` (carpeta de descargas personalizada).
+Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), `--no-browser`, `--base-dir` (defecto `.`) y `--downloads-dir` (carpeta de descargas personalizada). `iniciar.sh`/`iniciar.bat` reenvían estos argumentos. Los instaladores de servicio aceptan `--host`/`--puerto` (Linux) o `-ListenHost`/`-Puerto` (Windows) y verifican que el servidor quede activo.
+
+`lista.csv` real no se versiona (`.gitignore`); el repo incluye `lista.ejemplo.csv` ficticia. `alerta_faltas` (backend) coincide con la UI: racha actual de `F` >= 2 o 3+ faltas.
 
 ## 5. Reglas de negocio y contrato de datos (invariantes)
 

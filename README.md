@@ -33,8 +33,8 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 ├── app.py                 # Servidor web local (127.0.0.1:8000), API REST JSON y apertura con el sistema
 ├── asistencia.py          # Núcleo de lógica: parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y Descargas
 ├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia.py
-├── iniciar.sh             # Lanzador rápido en Linux/macOS
-├── iniciar.bat            # Lanzador por doble clic en Windows
+├── iniciar.sh             # Lanzador rápido en Linux/macOS (reenvía sus argumentos a app.py)
+├── iniciar.bat            # Lanzador por doble clic en Windows (prueba py -3, python y python3; reenvía argumentos)
 ├── scripts/               # Scripts de servicio en segundo plano (Linux y Windows)
 │   ├── instalar_servicio.sh
 │   ├── desinstalar_servicio.sh
@@ -44,12 +44,15 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 │   ├── index.html
 │   ├── styles.css
 │   ├── app.js
-│   └── logo.svg
+│   ├── logo.svg
+│   ├── favicon.png
+│   └── favicon.ico
 ├── tests/                 # Suite de pruebas automatizadas (unittest)
 │   ├── __init__.py
 │   ├── test_asistencia.py
 │   └── test_app.py
-├── lista.csv              # Lista base de participantes (en la raíz o en raw/)
+├── lista.csv              # Lista base REAL de participantes (en la raíz o en raw/); NO se versiona (ignorada por git)
+├── lista.ejemplo.csv      # Plantilla con datos ficticios: cópiala como lista.csv
 ├── raw/                   # Informes de entrada de Google Meet en formato DD-MM-YYYY.csv
 ├── reportes/              # Reportes generados en formato DD-MM-YYYY.csv (y consolidados exportados)
 ├── .backups/              # Respaldos automáticos de lista.csv (generada al editarla; ignorada por git)
@@ -84,7 +87,14 @@ python3 app.py --puerto 8080 --host 127.0.0.1
 
 # Iniciar sin abrir automáticamente el navegador
 python3 app.py --no-browser
+
+# Usar otra carpeta de datos (lista.csv, raw/, reportes/) y otra carpeta de descargas
+python3 app.py --base-dir /ruta/datos --downloads-dir /ruta/descargas
 ```
+
+`iniciar.sh` e `iniciar.bat` reenvían todos sus argumentos a `app.py`. `iniciar.sh` no cambia de directorio (las rutas relativas se interpretan desde donde lo invocas) y usa su propia carpeta como `--base-dir` si no indicas uno. `iniciar.bat` usa `pushd` a su carpeta y muestra "Python no encontrado" si no hay un Python 3 funcional.
+
+> **`lista.csv` no se versiona** (contiene datos personales). Para empezar, copia `lista.ejemplo.csv` a `lista.csv` y reemplaza su contenido.
 
 Desde la barra superior de la interfaz también puedes abrir directamente la carpeta `reportes/` o detener el servidor de forma segura con **Apagar servidor**.
 
@@ -94,7 +104,10 @@ Si no quieres abrir la terminal ni crear pestañas nuevas cada vez, puedes insta
 
 ```bash
 ./scripts/instalar_servicio.sh
+# Opcional: ./scripts/instalar_servicio.sh --host 127.0.0.1 --puerto 8000
 ```
+
+El script valida `--host`/`--puerto`, escapa rutas con espacios en `ExecStart`, arranca el servicio una sola vez y verifica que quede activo (si falla muestra `journalctl` y sale con código 1).
 
 - Corre en segundo plano con `--no-browser` en `http://127.0.0.1:8000` (solo guárdalo en tus marcadores).
 - Al correr en tu sesión de usuario, conserva el acceso directo a la hoja de cálculo predeterminada (`xdg-open`, LibreOffice Calc), la carpeta `reportes/` y tu carpeta de Descargas.
@@ -109,13 +122,17 @@ Para iniciar el servidor en segundo plano (`pythonw.exe --no-browser`, sin venta
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\instalar_servicio_windows.ps1
+# Opcional: -ListenHost 127.0.0.1 -Puerto 8000
 ```
+
+Tras iniciar el servidor, el script comprueba que responda en `/api/config`.
 
 - Deja el servidor escuchando en `http://127.0.0.1:8000` (solo guárdalo en tus marcadores) y conserva la apertura directa de reportes en Excel y el escaneo de `Downloads`.
 - Para quitar el inicio automático y detener el servidor:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.ps1
+# Si usaste otro host/puerto: -ListenHost 127.0.0.1 -Puerto 8000
 ```
 
 > **Nota en Windows (Excel)**: si tienes un archivo CSV de `reportes/` abierto en Excel e intentas editarlo o reprocesarlo desde la web, Excel bloquea la escritura; ciérralo antes de guardar cambios.

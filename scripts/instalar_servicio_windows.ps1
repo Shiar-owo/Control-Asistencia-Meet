@@ -5,30 +5,27 @@
 
 $ErrorActionPreference = "Stop"
 
-$RepoDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RepoDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path.TrimEnd("\", "/")
 $AppPy = Join-Path $RepoDir "app.py"
 
 function Resolver-PythonWindows {
-    $candidatos = @()
-    if (Get-Command py -ErrorAction SilentlyContinue) {
+    $intentos = @(
+        @{ Cmd = "py"; Args = @("-3") },
+        @{ Cmd = "python"; Args = @() },
+        @{ Cmd = "python3"; Args = @() }
+    )
+    foreach ($i in $intentos) {
+        if (-not (Get-Command $i.Cmd -ErrorAction SilentlyContinue)) { continue }
         try {
-            $exePy = (& py -3 -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1)
-            if ($exePy) { $candidatos += $exePy.Trim() }
+            $salida = & $i.Cmd @($i.Args) -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1
+            if ($LASTEXITCODE -ne 0 -or -not $salida) { continue }
+            $pyExe = $salida.Trim()
+            if ($pyExe -and (Test-Path $pyExe)) {
+                $pythonw = Join-Path (Split-Path $pyExe -Parent) "pythonw.exe"
+                if (Test-Path $pythonw) { return $pythonw }
+                return $pyExe
+            }
         } catch {}
-    }
-    if (Get-Command python -ErrorAction SilentlyContinue) {
-        try {
-            $exePython = (& python -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1)
-            if ($exePython) { $candidatos += $exePython.Trim() }
-        } catch {}
-    }
-    foreach ($pyExe in $candidatos) {
-        if ($pyExe -and (Test-Path $pyExe)) {
-            $dir = Split-Path $pyExe -Parent
-            $pythonw = Join-Path $dir "pythonw.exe"
-            if (Test-Path $pythonw) { return $pythonw }
-            return $pyExe
-        }
     }
     return $null
 }
@@ -44,18 +41,19 @@ if (-not (Test-Path $StartupDir)) {
     New-Item -ItemType Directory -Path $StartupDir -Force | Out-Null
 }
 $ShortcutPath = Join-Path $StartupDir "ControlAsistenciaMeet.lnk"
-$Args = "`"$AppPy`" --host $ListenHost --puerto $Puerto --no-browser --base-dir `"$RepoDir`""
+$ArgumentosApp = "`"$AppPy`" --host $ListenHost --puerto $Puerto --no-browser --base-dir `"$RepoDir`""
 
 $Shell = New-Object -ComObject WScript.Shell
 $Shortcut = $Shell.CreateShortcut($ShortcutPath)
 $Shortcut.TargetPath = $PythonBin
-$Shortcut.Arguments = $Args
+$Shortcut.Arguments = $ArgumentosApp
 $Shortcut.WorkingDirectory = $RepoDir
 $Shortcut.WindowStyle = 7
 $Shortcut.Description = "Control de Asistencia - Google Meet (servidor web local)"
 $Shortcut.Save()
 
-$Url = "http://${ListenHost}:${Puerto}"
+$HostCliente = if ($ListenHost -eq "0.0.0.0" -or $ListenHost -eq "::") { "127.0.0.1" } else { $ListenHost }
+$Url = "http://${HostCliente}:${Puerto}"
 $YaActivo = $false
 try {
     $resp = Invoke-RestMethod -Uri "$Url/api/config" -Method Get -TimeoutSec 2
@@ -65,8 +63,19 @@ try {
 }
 
 if (-not $YaActivo) {
-    Start-Process -FilePath $PythonBin -ArgumentList $Args -WorkingDirectory $RepoDir -WindowStyle Hidden
-    Start-Sleep -Milliseconds 600
+    Start-Process -FilePath $PythonBin -ArgumentList $ArgumentosApp -WorkingDirectory $RepoDir -WindowStyle Hidden
+    $Listo = $false
+    for ($n = 0; $n -lt 10 -and -not $Listo; $n++) {
+        Start-Sleep -Milliseconds 500
+        try {
+            $r = Invoke-RestMethod -Uri "$Url/api/config" -Method Get -TimeoutSec 2
+            if ($r) { $Listo = $true }
+        } catch {}
+    }
+    if (-not $Listo) {
+        Write-Error "El servidor no respondió en $Url tras iniciarlo. Revisa que el puerto esté libre y que Python funcione."
+        exit 1
+    }
 }
 
 Write-Host "Inicio automático instalado en: $ShortcutPath" -ForegroundColor Green
