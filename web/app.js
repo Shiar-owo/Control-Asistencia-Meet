@@ -1009,7 +1009,7 @@
               </div>
               <div class="toolbar-buttons">
                 <button type="button" class="btn btn-primary btn-sm btn-subir-abrir-reporte" data-fecha="${escapeHtml(res.fecha)}">
-                  Abrir reporte (LibreOffice)
+                  Abrir reporte
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm btn-subir-copiar-af" data-ridx="${rIdx}">
                   Copiar columna A/F

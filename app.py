@@ -193,6 +193,11 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
             self._enviar_error_json(err.status, err.mensaje)
         except FileNotFoundError as err:
             self._enviar_error_json(404, str(err))
+        except PermissionError:
+            self._enviar_error_json(
+                409,
+                "No se pudo guardar el archivo porque está abierto o bloqueado por otro programa (por ejemplo Excel). Ciérralo e inténtalo de nuevo.",
+            )
         except ValueError as err:
             self._enviar_error_json(400, str(err))
         except Exception:

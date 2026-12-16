@@ -33,10 +33,13 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 ├── app.py                 # Servidor web local (127.0.0.1:8000), API REST JSON y apertura con el sistema
 ├── asistencia.py          # Núcleo de lógica: parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y Descargas
 ├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia.py
-├── iniciar.sh             # Lanzador rápido de la interfaz web
-├── scripts/               # Scripts de servicio systemd --user en Linux
+├── iniciar.sh             # Lanzador rápido en Linux/macOS
+├── iniciar.bat            # Lanzador por doble clic en Windows
+├── scripts/               # Scripts de servicio en segundo plano (Linux y Windows)
 │   ├── instalar_servicio.sh
-│   └── desinstalar_servicio.sh
+│   ├── desinstalar_servicio.sh
+│   ├── instalar_servicio_windows.ps1
+│   └── desinstalar_servicio_windows.ps1
 ├── web/                   # Interfaz web local sin dependencias externas
 │   ├── index.html
 │   ├── styles.css
@@ -62,10 +65,14 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 Desde la raíz del repositorio puedes usar el lanzador rápido o ejecutar `app.py` directamente:
 
 ```bash
-# Lanzador rápido (abre el navegador en http://127.0.0.1:8000)
+# Linux / macOS: lanzador rápido (abre el navegador en http://127.0.0.1:8000)
 ./iniciar.sh
 
-# O directamente con Python
+# Windows: haz doble clic en iniciar.bat o ejecuta desde terminal:
+iniciar.bat
+py app.py
+
+# Cualquier sistema operativo con Python
 python3 app.py
 ```
 
@@ -90,11 +97,28 @@ Si no quieres abrir la terminal ni crear pestañas nuevas cada vez, puedes insta
 ```
 
 - Corre en segundo plano con `--no-browser` en `http://127.0.0.1:8000` (solo guárdalo en tus marcadores).
-- Al correr en tu sesión de usuario, conserva el acceso directo a **LibreOffice (`xdg-open`)**, la carpeta `reportes/` y tu carpeta de Descargas.
+- Al correr en tu sesión de usuario, conserva el acceso directo a la hoja de cálculo predeterminada (`xdg-open`, LibreOffice Calc), la carpeta `reportes/` y tu carpeta de Descargas.
 - Comandos útiles:
   - Estado y logs: `systemctl --user status asistencia-meet` / `journalctl --user -u asistencia-meet -n 30`
   - Reiniciar / detener: `systemctl --user restart asistencia-meet` / `systemctl --user stop asistencia-meet`
   - Desinstalar el servicio: `./scripts/desinstalar_servicio.sh`
+
+#### Dejar el servidor siempre activo en Windows (inicio automático)
+
+Para iniciar el servidor en segundo plano (`pythonw.exe --no-browser`, sin ventana negra) cada vez que inicias sesión en Windows, ejecuta una vez en PowerShell desde la raíz del proyecto:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\instalar_servicio_windows.ps1
+```
+
+- Deja el servidor escuchando en `http://127.0.0.1:8000` (solo guárdalo en tus marcadores) y conserva la apertura directa de reportes en Excel y el escaneo de `Downloads`.
+- Para quitar el inicio automático y detener el servidor:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.ps1
+```
+
+> **Nota en Windows (Excel)**: si tienes un archivo CSV de `reportes/` abierto en Excel e intentas editarlo o reprocesarlo desde la web, Excel bloquea la escritura; ciérralo antes de guardar cambios.
 
 ### Funciones principales de la interfaz web
 
@@ -112,7 +136,7 @@ Si no quieres abrir la terminal ni crear pestañas nuevas cada vez, puedes insta
    - **Auditoría de correos fuera de `lista.csv`**: lista los correos presentes en el informe de Meet que no figuran en `lista.csv`, marcando posibles monitores y sugiriendo coincidencias por nombre/apellido entre los ausentes.
    - **Edición puntual y justificaciones**: permite cambiar el estado de cualquier estudiante a **`A`**, **`F`** o **`J`** (Justificado) y añadir observaciones (con botones rápidos como *Justificación médica*, *Problema de conexión* o *Permiso autorizado*).
    - **Reprocesamiento desde `raw/`**: permite recalcular el reporte de un día cambiando el mínimo de horas/minutos sin volver a subir el archivo.
-   - **Apertura directa y portapapeles**: abre el reporte o el archivo `raw` directamente en LibreOffice / la aplicación del sistema (`xdg-open` en Linux, `open` en macOS, `os.startfile` en Windows) sin descargar copias duplicadas, y ofrece botones para copiar al portapapeles la **columna `A`/`F`** o la **lista de ausentes**.
+   - **Apertura directa y portapapeles**: abre el reporte o el archivo `raw` directamente en la hoja de cálculo predeterminada del sistema (Excel, LibreOffice Calc, etc., usando `xdg-open` en Linux, `open` en macOS, `os.startfile` en Windows) sin descargar copias duplicadas, y ofrece botones para copiar al portapapeles la **columna `A`/`F`** o la **lista de ausentes**.
 
 3. **Por estudiante**
    - Buscador por apellidos, nombres o correo con filtro **Solo con faltas** y paginación en la lista de estudiantes.
@@ -121,7 +145,7 @@ Si no quieres abrir la terminal ni crear pestañas nuevas cada vez, puedes insta
 4. **Resumen y Matriz**
    - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.
    - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas o menor porcentaje).
-   - **Consolidado en LibreOffice**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema.
+   - **Consolidado en hoja de cálculo**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema (Excel, LibreOffice Calc, etc.).
 
 5. **Lista base**
    - Permite **importar un CSV** (arrastrar o seleccionar) para crear, **reemplazar** o **combinar** `lista.csv` deduplicando correos automáticamente.

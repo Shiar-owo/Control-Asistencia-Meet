@@ -25,10 +25,13 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 ├── asistencia.py          # Núcleo de lógica, parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y escaneo de Descargas
 ├── script_asistencia.py   # CLI que delega en asistencia.py
 ├── app.py                 # Servidor web local (127.0.0.1:8000) + API REST JSON + apertura directa con xdg-open/open/os.startfile
-├── iniciar.sh             # Lanzador rápido de la interfaz web (ejecuta python3 app.py "$@")
-├── scripts/               # Scripts para servicio systemd --user en Linux
+├── iniciar.sh             # Lanzador rápido en Linux/macOS (ejecuta python3 app.py "$@")
+├── iniciar.bat            # Lanzador por doble clic en Windows
+├── scripts/               # Scripts de servicio en segundo plano (Linux systemd --user y Windows Startup)
 │   ├── instalar_servicio.sh
-│   └── desinstalar_servicio.sh
+│   ├── desinstalar_servicio.sh
+│   ├── instalar_servicio_windows.ps1
+│   └── desinstalar_servicio_windows.ps1
 ├── web/                   # Interfaz web estática sin dependencias
 │   ├── index.html
 │   ├── styles.css
@@ -107,7 +110,7 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
 
 - `app.py` usa `ThreadingHTTPServer` (`ServidorAsistencia`) y `ManejadorAsistencia`:
   - Estáticos: `GET /`, `GET /styles.css`, `GET /app.js`, `GET /logo.svg`, `GET /favicon.png`, `GET /favicon.ico` (servidos desde `web/` con `Cache-Control: no-store`).
-  - Ciclo de vida: maneja limpiamente `EADDRINUSE` (mensaje legible sin traceback y salida `1`) y la señal `SIGTERM` para apagados ordenados bajo `systemd --user`.
+  - Ciclo de vida: maneja limpiamente `EADDRINUSE` (mensaje legible sin traceback y salida `1`), `PermissionError` (HTTP `409` legible si Excel u otro programa bloquea un CSV) y la señal `SIGTERM` para apagados ordenados bajo `systemd --user`.
   - Endpoints `GET`: `/api/config`, `/api/descargas`, `/api/dias`, `/api/reporte`, `/api/estudiantes`, `/api/estudiante`, `/api/matriz`, `/api/lista`.
   - Endpoints `POST`: `/api/procesar` (acepta archivos en base64 o nombres en `desde_descargas`), `/api/reprocesar`, `/api/consolidado/abrir`, `/api/lista`, `/api/lista/importar` (modos `reemplazar` y `combinar`), `/api/abrir` (`reporte`, `raw`, `carpeta_reportes`, `carpeta_raw`), `/api/apagar`.
   - Endpoints `PUT` / `PATCH` / `DELETE`: `PUT /api/lista`, `PATCH /api/reporte/registro`, `DELETE /api/lista`.
