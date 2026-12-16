@@ -1,10 +1,12 @@
 """Pruebas de integración HTTP end-to-end para app.py."""
 
 import base64
+import contextlib
 import csv
 import io
 import json
 import os
+import socket
 import tempfile
 import threading
 import unittest
@@ -711,6 +713,28 @@ class TestAppIntegracion(unittest.TestCase):
         )
         self.assertEqual(status, 404)
         self.assertIn("error", err_404)
+
+    # 10. Puerto ocupado en app.main()
+    def test_main_puerto_ocupado_sale_limpiamente(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen(1)
+            puerto_ocupado = sock.getsockname()[1]
+
+            stderr_buf = io.StringIO()
+            with contextlib.redirect_stderr(stderr_buf):
+                with self.assertRaises(SystemExit) as ctx:
+                    app.main([
+                        "--host", "127.0.0.1",
+                        "--puerto", str(puerto_ocupado),
+                        "--no-browser",
+                        "--base-dir", self.base_dir,
+                    ])
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("ya está en uso", stderr_buf.getvalue())
+        finally:
+            sock.close()
 
 
 if __name__ == "__main__":
