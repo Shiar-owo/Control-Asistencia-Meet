@@ -131,7 +131,7 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
 
 - Código, comentarios, mensajes CLI/HTTP, encabezados CSV, UI y documentación en **español**.
 - **Flujo obligatorio en Git/GitHub**: trabajar siempre en ramas descriptivas (nunca directo sobre `main`) y entregar los cambios mediante Pull Requests creados y fusionados con `gh`.
-- Mantener la separación actual: lógica de dominio en `asistencia.py`, servidor HTTP en `app.py`, CLI delgado en `script_asistencia.py` y frontend vanilla en `web/` (incluyendo modo claro/oscuro persistente y paginación en consultas por estudiante).
+- Mantener la separación actual: lógica de dominio en `asistencia.py`, servidor HTTP en `app.py`, CLI delgado en `script_asistencia.py` y frontend vanilla en `web/` (incluyendo modo claro/oscuro persistente y paginación en todas las listas y tablas de la interfaz).
 - Si se modifican argumentos CLI, endpoints HTTP, formato de columnas o reglas de asistencia, actualizar en conjunto `README.md`, `AGENTS.md`, el docstring de `script_asistencia.py` y las pruebas en `tests/`.
 
 ## 8. Privacidad (PII) y pruebas seguras
