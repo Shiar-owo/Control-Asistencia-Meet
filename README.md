@@ -141,13 +141,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 
 1. **Subir informes**
    - **Tiempo mínimo configurable**: selector de **Horas** y **Minutos** (por defecto `2 h 35 min` = `155` min), con botón para restaurar el valor predeterminado.
-   - **Escaneo automático de Descargas**: detecta los CSV recientes compatibles con Meet o con fecha en el nombre dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada.
+   - **Escaneo automático de Descargas**: detecta los CSV recientes compatibles con Meet o con fecha en el nombre dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada (con lista paginada y tablas de resultados con paginación configurable).
    - **Subida manual y por lotes**: arrastra o selecciona uno o varios CSV a la vez, incluidos los nombres originales descargados desde Google Meet (por ejemplo, `"Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"`).
    - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
    - **Modo oscuro**: botón en la barra superior para alternar entre tema claro y oscuro con persistencia local.
 
 2. **Por día**
-   - Selector agrupado por **Mes**, selector de **Fecha del reporte** (con el día de la semana junto a cada fecha), navegación rápida día anterior/siguiente y salto directo por calendario (`Ir a fecha`), preparado para crecer sin alargar la lista.
+   - Barra superior fija (*sticky*) al desplazarse por el listado, con selector agrupado por **Mes**, selector de **Fecha del reporte** (con el día de la semana junto a cada fecha), navegación rápida día anterior/siguiente y salto directo por calendario (`Ir a fecha`).
+   - Botón de acceso directo **Fuera de lista** (con contador) que abre y desplaza suavemente hacia la sección de auditoría `En Meet pero fuera de lista.csv`.
+   - Paginación configurable (`10`, `25`, `50`, `100` o `Todos`) sobre la tabla diaria, combinable con búsqueda y filtros por estado.
    - Muestra explícitamente el **`Tiempo mínimo considerado:`** en cada reporte (leyéndolo del propio CSV o desde reportes históricos compatibles).
    - **Casos límite (*Casi llegó*)**: identifica y filtra a quienes quedaron cerca del mínimo configurado (por defecto dentro de los 10 minutos previos).
    - **Auditoría de correos fuera de `lista.csv`**: lista los correos presentes en el informe de Meet que no figuran en `lista.csv`, marcando posibles monitores y sugiriendo coincidencias por nombre/apellido entre los ausentes.
@@ -161,12 +163,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 
 4. **Resumen y Matriz**
    - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.
-   - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas o menor porcentaje).
+   - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con paginación configurable (`10`, `25`, `50`, `100` o `Todos`), filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas o menor porcentaje).
    - **Consolidado en hoja de cálculo**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema (Excel, LibreOffice Calc, etc.).
 
 5. **Lista base**
    - Permite **importar un CSV** (arrastrar o seleccionar) para crear, **reemplazar** o **combinar** `lista.csv` deduplicando correos automáticamente.
-   - Permite buscar, agregar, editar y eliminar participantes de `lista.csv`.
+   - Permite buscar, paginar (`10`, `25`, `50`, `100` o `Todos`), agregar, editar y eliminar participantes de `lista.csv`.
    - Antes de aplicar cualquier importación o modificación sobre `lista.csv`, se crea automáticamente una copia de respaldo con marca de tiempo en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
 
 ## Uso por línea de comandos (CLI)

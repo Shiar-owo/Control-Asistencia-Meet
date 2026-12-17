@@ -13,8 +13,11 @@
       lista_existe: true,
     },
     descargas: [],
+    descargasPagina: 1,
+    descargasPorPagina: 6,
     cola: [],
     subirResultados: [],
+    subirResultadosPaginas: {},
     dias: [],
     diaMesSeleccionado: "",
     diaSeleccionado: "",
@@ -23,6 +26,10 @@
     diaEstadoFiltro: "",
     diaBusqueda: "",
     diaOcultarMonitores: false,
+    diaPagina: 1,
+    diaPorPagina: 25,
+    diaAuditPagina: 1,
+    diaAuditPorPagina: 10,
     subirOcultarMonitores: false,
     estudiantesLista: [],
     estudianteSeleccionadoCorreo: "",
@@ -38,7 +45,11 @@
     matrizOrden: "alfabetico",
     matrizData: null,
     matrizEstudiantes: [],
+    matrizPagina: 1,
+    matrizPorPagina: 25,
     listaParticipantes: [],
+    listaPagina: 1,
+    listaPorPagina: 25,
     listaArchivoPendiente: null,
     justificarCtx: null,
     participanteCtx: null,
@@ -172,6 +183,66 @@
         </div>
       </div>
     `;
+  }
+
+  const OPCIONES_POR_PAGINA = [
+    { val: 10, label: "10" },
+    { val: 25, label: "25" },
+    { val: 50, label: "50" },
+    { val: 100, label: "100" },
+    { val: 0, label: "Todos" },
+  ];
+
+  function renderOpcionesPorPaginaHtml(seleccionado) {
+    return OPCIONES_POR_PAGINA.map(
+      (o) =>
+        `<option value="${o.val}" ${Number(seleccionado) === o.val ? "selected" : ""}>${escapeHtml(o.label)}</option>`
+    ).join("");
+  }
+
+  function paginarArray(lista, pagina, porPagina) {
+    const arr = Array.isArray(lista) ? lista : [];
+    const total = arr.length;
+    if (!total) {
+      return { items: [], pagina: 1, totalPaginas: 1, inicio: 0, fin: 0, total: 0 };
+    }
+    const size = Number(porPagina);
+    if (!size || size <= 0) {
+      return { items: arr, pagina: 1, totalPaginas: 1, inicio: 0, fin: total, total };
+    }
+    const totalPaginas = Math.max(1, Math.ceil(total / size));
+    const pagSegura = Math.min(Math.max(1, Number(pagina) || 1), totalPaginas);
+    const inicio = (pagSegura - 1) * size;
+    const fin = Math.min(total, inicio + size);
+    return {
+      items: arr.slice(inicio, fin),
+      pagina: pagSegura,
+      totalPaginas,
+      inicio,
+      fin,
+      total,
+    };
+  }
+
+  function desplazarAlInicioDe(el, incluirStickyDia = false) {
+    if (!el) return;
+    const topbar = document.querySelector(".topbar");
+    const topbarH = topbar ? topbar.getBoundingClientRect().height : 0;
+    let stickyH = 0;
+    if (incluirStickyDia) {
+      const toolbarCard = document.getElementById("dia-toolbar-card");
+      if (toolbarCard && window.getComputedStyle(toolbarCard).position === "sticky") {
+        stickyH = toolbarCard.getBoundingClientRect().height;
+      }
+    }
+    const umbral = topbarH + stickyH + 12;
+    const rect = el.getBoundingClientRect();
+    if (rect.top < umbral) {
+      window.scrollTo({
+        top: Math.max(0, rect.top + window.scrollY - umbral),
+        behavior: "smooth",
+      });
+    }
   }
 
   function fmtTamano(bytes) {
@@ -443,6 +514,7 @@
       cargarDescargas();
     } else if (tabName === "dia") {
       cargarDiasYReporte();
+      requestAnimationFrame(actualizarStickyDia);
     } else if (tabName === "estudiante") {
       cargarEstudiantesSidebar().then(() => {
         if (state.estudianteSeleccionadoCorreo && state.activeTab === "estudiante") {
@@ -566,13 +638,22 @@
 
   function renderDescargas() {
     const cont = document.getElementById("descargas-lista");
+    const pagEl = document.getElementById("descargas-paginacion");
     if (!state.descargas.length) {
       cont.innerHTML = `<p class="empty-state">No se detectaron informes recientes compatibles en Descargas.</p>`;
+      if (pagEl) {
+        pagEl.innerHTML = "";
+        pagEl.classList.add("is-hidden");
+      }
       return;
     }
 
-    cont.innerHTML = state.descargas
-      .map((item, idx) => {
+    const pag = paginarArray(state.descargas, state.descargasPagina, state.descargasPorPagina);
+    state.descargasPagina = pag.pagina;
+
+    cont.innerHTML = pag.items
+      .map((item, i) => {
+        const realIdx = pag.inicio + i;
         const fechaBadge = item.fecha_detectada
           ? `<span class="badge badge-primary">${escapeHtml(fmtFechaConDia(item.fecha_detectada, item.dia_semana_detectado))}</span>`
           : `<span class="badge badge-casi">Sin fecha detectada</span>`;
@@ -582,7 +663,7 @@
         const fechaInput = !item.fecha_detectada
           ? `<label class="descarga-fecha-manual">
                <span class="muted">Fecha:</span>
-               <input type="date" class="descarga-fecha-input" data-idx="${idx}">
+               <input type="date" class="descarga-fecha-input" data-idx="${realIdx}">
              </label>`
           : "";
         return `
@@ -602,7 +683,7 @@
               </div>
               <div class="badges-inline">
                 ${fechaInput}
-                <button type="button" class="btn btn-primary btn-sm btn-procesar-descarga" data-idx="${idx}">
+                <button type="button" class="btn btn-primary btn-sm btn-procesar-descarga" data-idx="${realIdx}">
                   Procesar en 1 clic
                 </button>
               </div>
@@ -611,6 +692,24 @@
         `;
       })
       .join("");
+
+    if (pagEl) {
+      if (pag.totalPaginas > 1) {
+        pagEl.innerHTML = renderPaginacionHtml(
+          pag.pagina,
+          pag.totalPaginas,
+          pag.total,
+          pag.inicio,
+          pag.fin,
+          "descargas",
+          false
+        );
+        pagEl.classList.remove("is-hidden");
+      } else {
+        pagEl.innerHTML = "";
+        pagEl.classList.add("is-hidden");
+      }
+    }
   }
 
   const enVuelo = new Set();
@@ -849,6 +948,7 @@
       }
 
       state.subirResultados = finales;
+      state.subirResultadosPaginas = {};
       renderSubirResultados();
 
       const okCount = finales.filter((r) => r.ok).length;
@@ -897,12 +997,30 @@
     });
   }
 
-  function renderAuditFueraDeLista(fueraLista, ocultarMonitores, switchClass) {
+  function renderAuditFueraDeLista(fueraLista, ocultarMonitores, switchClass, idAttr = "", pagOpts = null) {
     const lista = Array.isArray(fueraLista) ? fueraLista : [];
     const visibles = ocultarMonitores ? lista.filter((x) => !x.es_monitor) : lista;
     const monitoresCount = lista.filter((x) => x.es_monitor).length;
 
-    const rowsHtml = visibles.length
+    let filasVisibles = visibles;
+    let pagHtml = "";
+    if (pagOpts && visibles.length) {
+      const pag = paginarArray(visibles, pagOpts.pagina, pagOpts.porPagina);
+      filasVisibles = pag.items;
+      if (pag.totalPaginas > 1) {
+        pagHtml = renderPaginacionHtml(
+          pag.pagina,
+          pag.totalPaginas,
+          pag.total,
+          pag.inicio,
+          pag.fin,
+          pagOpts.scope,
+          false
+        );
+      }
+    }
+
+    const rowsHtml = filasVisibles.length
       ? `<div class="table-wrap">
           <table>
             <thead>
@@ -914,7 +1032,7 @@
               </tr>
             </thead>
             <tbody>
-              ${visibles
+              ${filasVisibles
                 .map((item) => {
                   const nombreCompleto = [item.nombre, item.apellido].filter(Boolean).join(" ") || "—";
                   const monBadge = item.es_monitor
@@ -947,7 +1065,7 @@
       : `<p class="empty-state">No hay asistentes fuera de lista para mostrar con el filtro actual.</p>`;
 
     return `
-      <details class="audit-details">
+      <details class="audit-details"${idAttr ? ` id="${escapeHtml(idAttr)}"` : ""}>
         <summary class="audit-summary">
           <span>En Meet pero fuera de lista.csv (${lista.length}${monitoresCount ? ` · ${monitoresCount} monitor(es)` : ""})</span>
           <span class="muted">Clic para desplegar</span>
@@ -961,6 +1079,7 @@
             </label>
           </div>
           ${rowsHtml}
+          ${pagHtml}
         </div>
       </details>
     `;
@@ -972,6 +1091,7 @@
       contexto = "dia",
       fecha = "",
       resIdx = 0,
+      inicioIndice = 0,
     } = opciones;
 
     if (!registros.length) {
@@ -1017,7 +1137,7 @@
                   : "";
                 return `
                   <tr class="${r.casi_llego ? "row-casi" : ""}">
-                    <td class="num muted">${i + 1}</td>
+                    <td class="num muted">${inicioIndice + i + 1}</td>
                     <td><strong>${escapeHtml(r.apellidos)}</strong></td>
                     <td>${escapeHtml(r.nombres)}</td>
                     <td class="mono-text">${escapeHtml(r.correo)}</td>
@@ -1070,8 +1190,45 @@
 
         const sum = res.resumen || {};
         const minimoFmt = res.minimo_considerado_fmt || `${sum.minimo_fmt || fmtMinutos(sum.minimo || 155)} (${sum.minimo || 155} min)`;
+        const cfgPag = state.subirResultadosPaginas[rIdx] || { pagina: 1, porPagina: 25 };
+        const pag = paginarArray(res.registros || [], cfgPag.pagina, cfgPag.porPagina);
+        state.subirResultadosPaginas[rIdx] = { pagina: pag.pagina, porPagina: cfgPag.porPagina };
+        const tablaPaginadaHtml = pag.total
+          ? `
+            <div class="subir-res-toolbar">
+              <span class="muted small-count">Mostrando ${pag.inicio + 1}–${pag.fin} de ${pag.total} participante(s)</span>
+              <label class="table-page-size">
+                <span>Por página</span>
+                <select class="subir-res-por-pagina" data-ridx="${rIdx}">
+                  ${renderOpcionesPorPaginaHtml(cfgPag.porPagina)}
+                </select>
+              </label>
+            </div>
+            ${renderTablaAsistenciaHtml(pag.items, {
+              mostrarAccionEditar: true,
+              contexto: "subir",
+              fecha: res.fecha,
+              resIdx: rIdx,
+              inicioIndice: pag.inicio,
+            })}
+            ${renderPaginacionHtml(
+              pag.pagina,
+              pag.totalPaginas,
+              pag.total,
+              pag.inicio,
+              pag.fin,
+              `subir-res-${rIdx}`,
+              false
+            )}
+          `
+          : renderTablaAsistenciaHtml([], {
+              mostrarAccionEditar: true,
+              contexto: "subir",
+              fecha: res.fecha,
+              resIdx: rIdx,
+            });
         return `
-          <div class="card">
+          <div class="card card-elevated" data-subir-res-card="${rIdx}">
             <div class="card-header">
               <div>
                 <h2>Resultado: ${escapeHtml(fmtFechaConDia(res.fecha, res.dia_semana))} <span class="muted">(${escapeHtml(res.archivo)})</span></h2>
@@ -1120,12 +1277,7 @@
               </div>
             </div>
 
-            ${renderTablaAsistenciaHtml(res.registros || [], {
-              mostrarAccionEditar: true,
-              contexto: "subir",
-              fecha: res.fecha,
-              resIdx: rIdx,
-            })}
+            ${tablaPaginadaHtml}
 
             ${renderAuditFueraDeLista(res.fuera_de_lista, state.subirOcultarMonitores, "switch-monitores-subir")}
           </div>
@@ -1137,6 +1289,62 @@
   // -------------------------------------------------------------------------
   // Pestaña 2: Por día
   // -------------------------------------------------------------------------
+  let _stickyScrollRaf = null;
+  let _auditHighlightTimer = null;
+
+  function sincronizarAlturaTopbar() {
+    const topbar = document.querySelector(".topbar");
+    if (!topbar) return;
+    const h = Math.round(topbar.getBoundingClientRect().height);
+    if (h > 0) {
+      document.documentElement.style.setProperty("--topbar-height", `${h}px`);
+    }
+  }
+
+  function actualizarStickyDia() {
+    const card = document.getElementById("dia-toolbar-card");
+    const sentinel = document.getElementById("dia-sticky-sentinel");
+    if (!card || !sentinel) return;
+    if (state.activeTab !== "dia") {
+      card.classList.remove("is-stuck");
+      return;
+    }
+    const pos = window.getComputedStyle(card).position;
+    if (pos !== "sticky") {
+      card.classList.remove("is-stuck");
+      return;
+    }
+    const topbar = document.querySelector(".topbar");
+    const topbarH = topbar ? topbar.getBoundingClientRect().height : 118;
+    const stuck = sentinel.getBoundingClientRect().top < topbarH + 8;
+    card.classList.toggle("is-stuck", stuck);
+  }
+
+  function iniciarStickyDia() {
+    sincronizarAlturaTopbar();
+    const topbar = document.querySelector(".topbar");
+    if (topbar && typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => {
+        sincronizarAlturaTopbar();
+        actualizarStickyDia();
+      });
+      ro.observe(topbar);
+    }
+    const programarActualizacion = () => {
+      if (_stickyScrollRaf) return;
+      _stickyScrollRaf = requestAnimationFrame(() => {
+        _stickyScrollRaf = null;
+        actualizarStickyDia();
+      });
+    };
+    window.addEventListener("scroll", programarActualizacion, { passive: true });
+    window.addEventListener("resize", () => {
+      sincronizarAlturaTopbar();
+      programarActualizacion();
+    });
+    actualizarStickyDia();
+  }
+
   function actualizarResumenMinimoReprocesar() {
     const total = leerMinimoDeInputs("dia-reprocesar-horas", "dia-reprocesar-minutos");
     document.getElementById("dia-reprocesar-total").textContent = `(${total} min · ${fmtMinutos(total)})`;
@@ -1260,11 +1468,106 @@
     document.getElementById("btn-dia-copiar-ausentes").disabled = !tieneDia;
     const btnRaw = document.getElementById("btn-dia-abrir-raw");
     const btnRep = document.getElementById("btn-dia-reprocesar");
+    const btnToggleRep = document.getElementById("btn-dia-toggle-reprocesar");
+    const repBar = document.getElementById("dia-reprocesar-bar");
+    const btnFuera = document.getElementById("btn-dia-ir-fuera-lista");
+    const badgeFuera = document.getElementById("dia-badge-fuera-lista");
     const tieneRaw = Boolean(rep && rep.tiene_raw);
+
     btnRaw.disabled = !tieneRaw;
     btnRaw.title = tieneRaw ? "Abrir archivo raw original" : "No hay archivo raw guardado para este día";
     btnRep.disabled = !tieneRaw;
     btnRep.title = tieneRaw ? "Re-evaluar el archivo raw con el nuevo mínimo" : "No hay archivo raw para reprocesar";
+
+    if (btnToggleRep) {
+      btnToggleRep.disabled = !tieneRaw;
+      btnToggleRep.title = tieneRaw
+        ? "Mostrar u ocultar opciones para recalcular este día"
+        : "No hay archivo raw para reprocesar";
+      if (!tieneRaw && repBar) {
+        repBar.classList.add("is-hidden");
+        btnToggleRep.setAttribute("aria-expanded", "false");
+      }
+    }
+
+    if (btnFuera && badgeFuera) {
+      const fueraLista = tieneRaw && Array.isArray(rep.fuera_de_lista) ? rep.fuera_de_lista : [];
+      const cantFuera = fueraLista.length;
+      badgeFuera.textContent = String(cantFuera);
+      btnFuera.disabled = !tieneRaw;
+      btnFuera.classList.toggle("has-items", tieneRaw && cantFuera > 0);
+      btnFuera.title = tieneRaw
+        ? `Ir a 'En Meet pero fuera de lista.csv' (${cantFuera})`
+        : "No hay archivo raw asociado para auditar correos fuera de lista";
+    }
+
+    const resumenEl = document.getElementById("dia-toolbar-resumen");
+    if (resumenEl) {
+      if (!tieneDia) {
+        resumenEl.classList.add("is-empty");
+        resumenEl.innerHTML = `<span class="muted">Sin reporte seleccionado</span>`;
+      } else {
+        const sum = rep.resumen || {};
+        const pctNum = Number(sum.porcentaje) || 0;
+        const pctCls = pctNum >= 80 ? "pct-alta" : pctNum >= 60 ? "pct-media" : "pct-baja";
+        const minMin = Number(rep.minimo_considerado ?? state.config.minimo_defecto ?? 155);
+        const minCorto = fmtMinutos(minMin);
+        const totalEst = Number(sum.total) || 0;
+        const asist = Number(sum.asistencias) || 0;
+        const falt = Number(sum.faltas) || 0;
+        const justif = Number(sum.justificados) || 0;
+        const casi = Number(sum.casi_llego) || 0;
+
+        resumenEl.classList.remove("is-empty");
+        resumenEl.innerHTML = `
+          <div class="dia-live-pct ${pctCls}" title="Porcentaje de asistencia">${escapeHtml(sum.porcentaje ?? 0)}%</div>
+          <div class="dia-live-metrics">
+            <div class="dia-live-badges">
+              <span class="badge badge-a">${asist} A</span>
+              <span class="badge badge-f">${falt} F</span>
+              ${justif > 0 ? `<span class="badge badge-j">${justif} J</span>` : ""}
+              ${casi > 0 ? `<span class="badge badge-casi">${casi} casi</span>` : ""}
+            </div>
+            <div class="dia-live-sub">Mín. ${escapeHtml(minCorto)} · ${totalEst} est.</div>
+          </div>
+        `;
+      }
+    }
+
+    actualizarStickyDia();
+  }
+
+  function irAFueraDeListaDia() {
+    const auditEl = document.getElementById("dia-audit-fuera-lista");
+    if (!auditEl) {
+      showToast("No hay auditoría fuera de lista para este día.", "info");
+      return;
+    }
+    auditEl.open = true;
+
+    const topbar = document.querySelector(".topbar");
+    const toolbarCard = document.getElementById("dia-toolbar-card");
+    const topbarH = topbar ? topbar.getBoundingClientRect().height : 0;
+    const stickyCardH =
+      toolbarCard && window.getComputedStyle(toolbarCard).position === "sticky"
+        ? toolbarCard.getBoundingClientRect().height
+        : 0;
+    const offset = topbarH + stickyCardH + 16;
+    const y = auditEl.getBoundingClientRect().top + window.scrollY - offset;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+
+    auditEl.classList.remove("is-highlighted");
+    void auditEl.offsetWidth;
+    auditEl.classList.add("is-highlighted");
+    if (_auditHighlightTimer) clearTimeout(_auditHighlightTimer);
+    _auditHighlightTimer = setTimeout(() => {
+      auditEl.classList.remove("is-highlighted");
+    }, 1600);
+
+    const summary = auditEl.querySelector("summary");
+    if (summary && typeof summary.focus === "function") {
+      summary.focus({ preventScroll: true });
+    }
   }
 
   async function cargarReporteDia({ recargarTodos = false } = {}) {
@@ -1305,6 +1608,43 @@
     }
   }
 
+  function renderDiaTablaHtml(rep) {
+    const registros = (rep && rep.registros) || [];
+    if (!registros.length) {
+      return renderTablaAsistenciaHtml([], {
+        mostrarAccionEditar: true,
+        contexto: "dia",
+        fecha: rep ? rep.fecha : "",
+      });
+    }
+
+    const pag = paginarArray(registros, state.diaPagina, state.diaPorPagina);
+    state.diaPagina = pag.pagina;
+
+    const tablaHtml = renderTablaAsistenciaHtml(pag.items, {
+      mostrarAccionEditar: true,
+      contexto: "dia",
+      fecha: rep.fecha,
+      inicioIndice: pag.inicio,
+    });
+    const paginacionHtml = renderPaginacionHtml(
+      pag.pagina,
+      pag.totalPaginas,
+      pag.total,
+      pag.inicio,
+      pag.fin,
+      "dia-tabla",
+      false
+    );
+    return `${tablaHtml}${paginacionHtml}`;
+  }
+
+  function renderDiaTablaRegion() {
+    const region = document.getElementById("dia-tabla-region");
+    if (!region || !state.diaReporteActual) return;
+    region.innerHTML = renderDiaTablaHtml(state.diaReporteActual);
+  }
+
   function renderDiaContenido() {
     const cont = document.getElementById("dia-contenido");
     const rep = state.diaReporteActual;
@@ -1327,7 +1667,7 @@
       : "";
 
     cont.innerHTML = `
-      <div class="card">
+      <div class="card card-elevated">
         <div class="card-header">
           <div>
             <h2>Reporte del ${escapeHtml(fmtFechaConDia(rep.fecha, rep.dia_semana))}</h2>
@@ -1366,33 +1706,45 @@
           </div>
         </div>
 
-        <div class="filter-bar">
+        <div class="filter-bar control-pod">
           <div class="filter-search">
             <input type="search" id="dia-buscar-input" value="${escapeHtml(state.diaBusqueda)}" placeholder="Buscar por apellidos, nombres, correo u observación...">
           </div>
-          <div class="pill-group" role="group" aria-label="Filtrar por estado">
-            ${pills
-              .map(
-                (p) =>
-                  `<button type="button" class="pill-btn ${state.diaEstadoFiltro === p.id ? "is-active" : ""}" data-estado="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`
-              )
-              .join("")}
+          <div class="dia-filter-right">
+            <div class="pill-group" role="group" aria-label="Filtrar por estado">
+              ${pills
+                .map(
+                  (p) =>
+                    `<button type="button" class="pill-btn ${state.diaEstadoFiltro === p.id ? "is-active" : ""}" data-estado="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`
+                )
+                .join("")}
+            </div>
+            <label class="dia-page-size">
+              <span>Por página</span>
+              <select id="dia-por-pagina">
+                ${renderOpcionesPorPaginaHtml(state.diaPorPagina)}
+              </select>
+            </label>
           </div>
         </div>
 
         <div id="dia-tabla-region">
-          ${renderTablaAsistenciaHtml(rep.registros || [], {
-            mostrarAccionEditar: true,
-            contexto: "dia",
-            fecha: rep.fecha,
-          })}
+          ${renderDiaTablaHtml(rep)}
         </div>
 
-        ${
-          rep.tiene_raw
-            ? renderAuditFueraDeLista(rep.fuera_de_lista, state.diaOcultarMonitores, "switch-monitores-dia")
-            : ""
-        }
+        <div id="dia-audit-region">
+          ${
+            rep.tiene_raw
+              ? renderAuditFueraDeLista(
+                  rep.fuera_de_lista,
+                  state.diaOcultarMonitores,
+                  "switch-monitores-dia",
+                  "dia-audit-fuera-lista",
+                  { pagina: state.diaAuditPagina, porPagina: state.diaAuditPorPagina, scope: "dia-audit" }
+                )
+              : ""
+          }
+        </div>
       </div>
     `;
 
@@ -1402,6 +1754,7 @@
         "input",
         debounce((e) => {
           state.diaBusqueda = e.target.value;
+          state.diaPagina = 1;
           actualizarSoloTablaDia();
         }, 160)
       );
@@ -1420,18 +1773,11 @@
     try {
       const rep = await apiJson(`/api/reporte?${params.toString()}`);
       state.diaReporteActual = rep;
-      const region = document.getElementById("dia-tabla-region");
       const contador = document.getElementById("dia-contador-filtrados");
       if (contador && rep.resumen) {
         contador.textContent = `Mostrando ${rep.resumen.filtrados ?? 0} de ${rep.resumen.total ?? 0}`;
       }
-      if (region) {
-        region.innerHTML = renderTablaAsistenciaHtml(rep.registros || [], {
-          mostrarAccionEditar: true,
-          contexto: "dia",
-          fecha: rep.fecha,
-        });
-      }
+      renderDiaTablaRegion();
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1640,12 +1986,13 @@
     const histFiltrado = state.estHistFiltro
       ? hist.filter((h) => h.asistencia === state.estHistFiltro)
       : hist;
-    const totalFiltrado = histFiltrado.length;
-    const totalPaginas = Math.max(1, Math.ceil(totalFiltrado / state.estHistPorPagina));
-    state.estHistPagina = Math.min(Math.max(1, state.estHistPagina), totalPaginas);
-    const inicio = (state.estHistPagina - 1) * state.estHistPorPagina;
-    const fin = Math.min(totalFiltrado, inicio + state.estHistPorPagina);
-    const histPagina = histFiltrado.slice(inicio, fin);
+    const pagHist = paginarArray(histFiltrado, state.estHistPagina, state.estHistPorPagina);
+    state.estHistPagina = pagHist.pagina;
+    const totalFiltrado = pagHist.total;
+    const totalPaginas = pagHist.totalPaginas;
+    const inicio = pagHist.inicio;
+    const fin = pagHist.fin;
+    const histPagina = pagHist.items;
 
     let contenidoTablaHtml = "";
     if (!total) {
@@ -1712,7 +2059,7 @@
 
     const toolbarHistorialHtml = total
       ? `
-        <div class="est-historial-toolbar">
+        <div class="est-historial-toolbar deck-strip">
           <div class="pill-group" role="group" aria-label="Filtrar historial del estudiante">
             <button type="button" class="pill-btn ${state.estHistFiltro === "" ? "is-active" : ""}" data-est-hist-estado="">
               Todas (${total})
@@ -1730,24 +2077,26 @@
           <label class="est-hist-size">
             <span>Por página</span>
             <select id="est-hist-por-pagina">
-              ${[10, 20, 50]
-                .map(
-                  (n) =>
-                    `<option value="${n}" ${state.estHistPorPagina === n ? "selected" : ""}>${n}</option>`
-                )
-                .join("")}
+              ${renderOpcionesPorPaginaHtml(state.estHistPorPagina)}
             </select>
           </label>
         </div>
       `
       : "";
 
+    const iniAp = String(est.apellidos || "").trim().charAt(0).toUpperCase();
+    const iniNom = String(est.nombres || "").trim().charAt(0).toUpperCase();
+    const iniciales = `${iniAp}${iniNom}` || "?";
+
     cont.innerHTML = `
-      <div class="card">
+      <div class="card section-hero-card">
         <div class="card-header">
-          <div>
-            <h2>${escapeHtml(est.apellidos)}, ${escapeHtml(est.nombres)}</h2>
-            <p class="muted mono-text">${escapeHtml(est.correo)}</p>
+          <div class="card-title-row">
+            <span class="est-avatar-badge" aria-hidden="true">${escapeHtml(iniciales)}</span>
+            <div>
+              <h2>${escapeHtml(est.apellidos)}, ${escapeHtml(est.nombres)}</h2>
+              <p class="muted mono-text">${escapeHtml(est.correo)}</p>
+            </div>
           </div>
           ${
             alertaDetalle
@@ -1978,6 +2327,9 @@
       lista.sort((a, b) => a.porcentaje - b.porcentaje || b.faltas - a.faltas || normTexto(a.apellidos).localeCompare(normTexto(b.apellidos)));
     }
 
+    const pag = paginarArray(lista, state.matrizPagina, state.matrizPorPagina);
+    state.matrizPagina = pag.pagina;
+
     cont.innerHTML = `
       <div class="table-wrap">
         <table>
@@ -1996,14 +2348,14 @@
             </tr>
           </thead>
           <tbody>
-            ${lista
+            ${pag.items
               .map((e, i) => {
                 const alerta = e.alerta_faltas
                   ? `<span class="badge badge-casi">Alerta</span>`
                   : "";
                 return `
                   <tr class="row-clickable btn-ir-estudiante" data-correo="${escapeHtml(e.correo)}" title="Clic para ver ficha del estudiante">
-                    <td class="num muted">${i + 1}</td>
+                    <td class="num muted">${pag.inicio + i + 1}</td>
                     <td><strong>${escapeHtml(e.apellidos)}</strong></td>
                     <td>${escapeHtml(e.nombres)}</td>
                     <td class="mono-text">${escapeHtml(e.correo)}</td>
@@ -2025,6 +2377,15 @@
           </tbody>
         </table>
       </div>
+      ${renderPaginacionHtml(
+        pag.pagina,
+        pag.totalPaginas,
+        pag.total,
+        pag.inicio,
+        pag.fin,
+        "matriz-contenido",
+        false
+      )}
     `;
   }
 
@@ -2045,6 +2406,9 @@
     }
 
     const fechas = m.fechas;
+    const pag = paginarArray(filas, state.matrizPagina, state.matrizPorPagina);
+    state.matrizPagina = pag.pagina;
+
     cont.innerHTML = `
       <div class="table-wrap">
         <table class="matriz-table">
@@ -2063,7 +2427,7 @@
             </tr>
           </thead>
           <tbody>
-            ${filas
+            ${pag.items
               .map(
                 (fila) => `
               <tr>
@@ -2108,6 +2472,15 @@
           </tbody>
         </table>
       </div>
+      ${renderPaginacionHtml(
+        pag.pagina,
+        pag.totalPaginas,
+        pag.total,
+        pag.inicio,
+        pag.fin,
+        "matriz-contenido",
+        false
+      )}
     `;
   }
 
@@ -2221,6 +2594,7 @@
         },
       });
       state.listaArchivoPendiente = null;
+      state.listaPagina = 1;
       renderListaImportPreview();
       const extraDup = res.omitidos_duplicados
         ? ` · ${res.omitidos_duplicados} duplicado(s) omitido(s)`
@@ -2270,6 +2644,9 @@
       return;
     }
 
+    const pag = paginarArray(lista, state.listaPagina, state.listaPorPagina);
+    state.listaPagina = pag.pagina;
+
     cont.innerHTML = `
       <div class="table-wrap">
         <table>
@@ -2283,27 +2660,37 @@
             </tr>
           </thead>
           <tbody>
-            ${lista
-              .map(
-                (p, idx) => `
+            ${pag.items
+              .map((p, i) => {
+                const realIdx = pag.inicio + i;
+                return `
               <tr>
-                <td class="num muted">${idx + 1}</td>
+                <td class="num muted">${realIdx + 1}</td>
                 <td><strong>${escapeHtml(p.apellidos)}</strong></td>
                 <td>${escapeHtml(p.nombres)}</td>
                 <td class="mono-text">${escapeHtml(p.correo)}</td>
                 <td>
                   <div class="cell-actions">
-                    <button type="button" class="btn btn-secondary btn-xs btn-editar-participante" data-idx="${idx}">Editar</button>
-                    <button type="button" class="btn btn-danger btn-xs btn-eliminar-participante" data-idx="${idx}">Eliminar</button>
+                    <button type="button" class="btn btn-secondary btn-xs btn-editar-participante" data-idx="${realIdx}">Editar</button>
+                    <button type="button" class="btn btn-danger btn-xs btn-eliminar-participante" data-idx="${realIdx}">Eliminar</button>
                   </div>
                 </td>
               </tr>
-            `
-              )
+            `;
+              })
               .join("")}
           </tbody>
         </table>
       </div>
+      ${renderPaginacionHtml(
+        pag.pagina,
+        pag.totalPaginas,
+        pag.total,
+        pag.inicio,
+        pag.fin,
+        "lista-base",
+        false
+      )}
     `;
   }
 
@@ -2553,6 +2940,17 @@
       const btn = e.target.closest(".btn-procesar-descarga");
       if (btn) procesarDesdeDescargas(Number(btn.dataset.idx));
     });
+    document.getElementById("descargas-paginacion").addEventListener("click", (e) => {
+      const btn = e.target.closest(".page-btn[data-page-scope='descargas']");
+      if (btn && !btn.disabled) {
+        const page = Number(btn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.descargasPagina = page;
+          renderDescargas();
+          desplazarAlInicioDe(document.getElementById("descargas-lista"));
+        }
+      }
+    });
 
     const dropzone = document.getElementById("dropzone");
     const inputArchivos = document.getElementById("input-archivos");
@@ -2605,6 +3003,21 @@
     document.getElementById("btn-procesar-cola").addEventListener("click", procesarCola);
 
     document.getElementById("subir-resultados").addEventListener("click", (e) => {
+      const pageBtn = e.target.closest(".page-btn[data-page-scope^='subir-res-']");
+      if (pageBtn && !pageBtn.disabled) {
+        const rIdx = Number(pageBtn.dataset.pageScope.replace("subir-res-", ""));
+        const page = Number(pageBtn.dataset.page);
+        if (Number.isFinite(rIdx) && Number.isFinite(page) && page >= 1) {
+          const prev = state.subirResultadosPaginas[rIdx] || { pagina: 1, porPagina: 25 };
+          state.subirResultadosPaginas[rIdx] = { ...prev, pagina: page };
+          const abiertos = capturarDetallesAbiertos("subir-resultados");
+          renderSubirResultados();
+          restaurarDetallesAbiertos("subir-resultados", abiertos);
+          const card = document.querySelector(`[data-subir-res-card="${rIdx}"]`);
+          desplazarAlInicioDe(card);
+        }
+        return;
+      }
       const btnAbrir = e.target.closest(".btn-subir-abrir-reporte");
       if (btnAbrir) {
         abrirEnSistema("reporte", btnAbrir.dataset.fecha);
@@ -2637,6 +3050,17 @@
     });
 
     document.getElementById("subir-resultados").addEventListener("change", (e) => {
+      if (e.target.classList.contains("subir-res-por-pagina")) {
+        const rIdx = Number(e.target.dataset.ridx);
+        const val = Number(e.target.value);
+        if (Number.isFinite(rIdx) && [0, 10, 25, 50, 100].includes(val)) {
+          state.subirResultadosPaginas[rIdx] = { pagina: 1, porPagina: val };
+          const abiertos = capturarDetallesAbiertos("subir-resultados");
+          renderSubirResultados();
+          restaurarDetallesAbiertos("subir-resultados", abiertos);
+        }
+        return;
+      }
       if (e.target.classList.contains("switch-monitores-subir")) {
         state.subirOcultarMonitores = e.target.checked;
         const abiertos = capturarDetallesAbiertos("subir-resultados");
@@ -2652,12 +3076,16 @@
       if (diasMes.length) {
         state.diaMesSeleccionado = mesClave;
         state.diaSeleccionado = diasMes[diasMes.length - 1].fecha;
+        state.diaPagina = 1;
+        state.diaAuditPagina = 1;
         poblarSelectoresDia();
         cargarReporteDia({ recargarTodos: true });
       }
     });
     document.getElementById("dia-selector").addEventListener("change", (e) => {
       state.diaSeleccionado = e.target.value;
+      state.diaPagina = 1;
+      state.diaAuditPagina = 1;
       poblarSelectoresDia();
       cargarReporteDia({ recargarTodos: true });
     });
@@ -2665,6 +3093,8 @@
       const idx = state.dias.findIndex((d) => d.fecha === state.diaSeleccionado);
       if (idx > 0) {
         state.diaSeleccionado = state.dias[idx - 1].fecha;
+        state.diaPagina = 1;
+        state.diaAuditPagina = 1;
         poblarSelectoresDia();
         cargarReporteDia({ recargarTodos: true });
       }
@@ -2673,6 +3103,8 @@
       const idx = state.dias.findIndex((d) => d.fecha === state.diaSeleccionado);
       if (idx >= 0 && idx < state.dias.length - 1) {
         state.diaSeleccionado = state.dias[idx + 1].fecha;
+        state.diaPagina = 1;
+        state.diaAuditPagina = 1;
         poblarSelectoresDia();
         cargarReporteDia({ recargarTodos: true });
       }
@@ -2684,6 +3116,8 @@
       const encontrado = state.dias.find((d) => d.fecha === dmy);
       if (encontrado) {
         state.diaSeleccionado = encontrado.fecha;
+        state.diaPagina = 1;
+        state.diaAuditPagina = 1;
         poblarSelectoresDia();
         cargarReporteDia({ recargarTodos: true });
       } else {
@@ -2714,6 +3148,15 @@
         .join("\n");
       copiarAlPortapapeles(texto, `${aus.length} ausente(s) copiado(s).`);
     });
+    document.getElementById("btn-dia-ir-fuera-lista").addEventListener("click", irAFueraDeListaDia);
+    document.getElementById("btn-dia-toggle-reprocesar").addEventListener("click", () => {
+      const bar = document.getElementById("dia-reprocesar-bar");
+      const btn = document.getElementById("btn-dia-toggle-reprocesar");
+      if (!bar || !btn) return;
+      const oculto = bar.classList.toggle("is-hidden");
+      btn.setAttribute("aria-expanded", oculto ? "false" : "true");
+      actualizarStickyDia();
+    });
     document.getElementById("dia-reprocesar-horas").addEventListener("input", actualizarResumenMinimoReprocesar);
     document.getElementById("dia-reprocesar-minutos").addEventListener("input", actualizarResumenMinimoReprocesar);
     document.getElementById("btn-dia-reprocesar").addEventListener("click", reprocesarDiaActual);
@@ -2722,15 +3165,72 @@
       const pill = e.target.closest(".pill-btn[data-estado]");
       if (pill) {
         state.diaEstadoFiltro = pill.dataset.estado;
+        state.diaPagina = 1;
         cargarReporteDia();
+        return;
+      }
+      const pageBtn = e.target.closest(".page-btn[data-page-scope='dia-tabla']");
+      if (pageBtn && !pageBtn.disabled) {
+        const page = Number(pageBtn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.diaPagina = page;
+          renderDiaTablaRegion();
+          desplazarAlInicioDe(document.getElementById("dia-tabla-region"), true);
+        }
+        return;
+      }
+      const auditPageBtn = e.target.closest(".page-btn[data-page-scope='dia-audit']");
+      if (auditPageBtn && !auditPageBtn.disabled) {
+        const page = Number(auditPageBtn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.diaAuditPagina = page;
+          const auditRegion = document.getElementById("dia-audit-region");
+          const rep = state.diaReporteActual;
+          if (auditRegion && rep && rep.tiene_raw) {
+            auditRegion.innerHTML = renderAuditFueraDeLista(
+              rep.fuera_de_lista,
+              state.diaOcultarMonitores,
+              "switch-monitores-dia",
+              "dia-audit-fuera-lista",
+              { pagina: state.diaAuditPagina, porPagina: state.diaAuditPorPagina, scope: "dia-audit" }
+            );
+            const nuevoDetails = document.getElementById("dia-audit-fuera-lista");
+            if (nuevoDetails) nuevoDetails.open = true;
+            desplazarAlInicioDe(nuevoDetails, true);
+          }
+        }
       }
     });
     document.getElementById("dia-contenido").addEventListener("change", (e) => {
+      if (e.target.id === "dia-por-pagina") {
+        const val = Number(e.target.value);
+        if ([0, 10, 25, 50, 100].includes(val)) {
+          state.diaPorPagina = val;
+          state.diaPagina = 1;
+          renderDiaTablaRegion();
+        }
+        return;
+      }
       if (e.target.classList.contains("switch-monitores-dia")) {
         state.diaOcultarMonitores = e.target.checked;
-        const abiertos = capturarDetallesAbiertos("dia-contenido");
-        renderDiaContenido();
-        restaurarDetallesAbiertos("dia-contenido", abiertos);
+        state.diaAuditPagina = 1;
+        const auditRegion = document.getElementById("dia-audit-region");
+        const rep = state.diaReporteActual;
+        if (auditRegion && rep && rep.tiene_raw) {
+          const prevDetails = document.getElementById("dia-audit-fuera-lista");
+          const estabaAbierto = Boolean(prevDetails && prevDetails.open);
+          auditRegion.innerHTML = renderAuditFueraDeLista(
+            rep.fuera_de_lista,
+            state.diaOcultarMonitores,
+            "switch-monitores-dia",
+            "dia-audit-fuera-lista",
+            { pagina: state.diaAuditPagina, porPagina: state.diaAuditPorPagina, scope: "dia-audit" }
+          );
+          const nuevoDetails = document.getElementById("dia-audit-fuera-lista");
+          if (nuevoDetails && estabaAbierto) {
+            nuevoDetails.open = true;
+          }
+        }
       }
     });
 
@@ -2780,13 +3280,14 @@
         if (Number.isFinite(page) && page >= 1) {
           state.estHistPagina = page;
           renderEstudianteDetalle();
+          desplazarAlInicioDe(document.getElementById("est-detalle"));
         }
       }
     });
     document.getElementById("est-detalle").addEventListener("change", (e) => {
       if (e.target.id === "est-hist-por-pagina") {
         const val = Number(e.target.value);
-        if ([10, 20, 50].includes(val)) {
+        if ([0, 10, 25, 50, 100].includes(val)) {
           state.estHistPorPagina = val;
           state.estHistPagina = 1;
           renderEstudianteDetalle();
@@ -2795,9 +3296,18 @@
     });
 
     // Pestaña 4: Resumen y Matriz
-    const recargarMatrizDebounced = debounce(() => cargarResumenYMatriz(), 200);
-    document.getElementById("matriz-desde").addEventListener("change", cargarResumenYMatriz);
-    document.getElementById("matriz-hasta").addEventListener("change", cargarResumenYMatriz);
+    const recargarMatrizDebounced = debounce(() => {
+      state.matrizPagina = 1;
+      cargarResumenYMatriz();
+    }, 200);
+    document.getElementById("matriz-desde").addEventListener("change", () => {
+      state.matrizPagina = 1;
+      cargarResumenYMatriz();
+    });
+    document.getElementById("matriz-hasta").addEventListener("change", () => {
+      state.matrizPagina = 1;
+      cargarResumenYMatriz();
+    });
     document.getElementById("matriz-buscar").addEventListener("input", recargarMatrizDebounced);
     document.getElementById("matriz-min-faltas").addEventListener("input", recargarMatrizDebounced);
     document.getElementById("matriz-min-consecutivas").addEventListener("input", recargarMatrizDebounced);
@@ -2807,28 +3317,50 @@
       document.getElementById("matriz-buscar").value = "";
       document.getElementById("matriz-min-faltas").value = "";
       document.getElementById("matriz-min-consecutivas").value = "";
+      state.matrizPagina = 1;
       cargarResumenYMatriz();
     });
 
     document.getElementById("btn-vista-resumen").addEventListener("click", () => {
       state.matrizVista = "resumen";
+      state.matrizPagina = 1;
       document.getElementById("btn-vista-resumen").classList.add("is-active");
       document.getElementById("btn-vista-matriz").classList.remove("is-active");
       renderVistaResumenOMatriz();
     });
     document.getElementById("btn-vista-matriz").addEventListener("click", () => {
       state.matrizVista = "matriz";
+      state.matrizPagina = 1;
       document.getElementById("btn-vista-matriz").classList.add("is-active");
       document.getElementById("btn-vista-resumen").classList.remove("is-active");
       renderVistaResumenOMatriz();
     });
     document.getElementById("matriz-orden").addEventListener("change", (e) => {
       state.matrizOrden = e.target.value;
+      state.matrizPagina = 1;
       renderVistaResumenOMatriz();
+    });
+    document.getElementById("matriz-por-pagina").addEventListener("change", (e) => {
+      const val = Number(e.target.value);
+      if ([0, 10, 25, 50, 100].includes(val)) {
+        state.matrizPorPagina = val;
+        state.matrizPagina = 1;
+        renderVistaResumenOMatriz();
+      }
     });
     document.getElementById("btn-abrir-consolidado").addEventListener("click", abrirConsolidado);
 
     document.getElementById("matriz-contenido").addEventListener("click", (e) => {
+      const pageBtn = e.target.closest(".page-btn[data-page-scope='matriz-contenido']");
+      if (pageBtn && !pageBtn.disabled) {
+        const page = Number(pageBtn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.matrizPagina = page;
+          renderVistaResumenOMatriz();
+          desplazarAlInicioDe(document.getElementById("matriz-contenido"));
+        }
+        return;
+      }
       const row = e.target.closest(".btn-ir-estudiante");
       if (row) {
         const correo = row.dataset.correo;
@@ -2865,18 +3397,40 @@
     });
     document.getElementById("btn-limpiar-lista-csv").addEventListener("click", () => {
       state.listaArchivoPendiente = null;
+      state.listaPagina = 1;
       renderListaImportPreview();
     });
     document.getElementById("btn-importar-lista-csv").addEventListener("click", importarListaCsv);
 
     document.getElementById("lista-buscar").addEventListener(
       "input",
-      debounce(() => cargarListaBase(), 180)
+      debounce(() => {
+        state.listaPagina = 1;
+        cargarListaBase();
+      }, 180)
     );
+    document.getElementById("lista-por-pagina").addEventListener("change", (e) => {
+      const val = Number(e.target.value);
+      if ([0, 10, 25, 50, 100].includes(val)) {
+        state.listaPorPagina = val;
+        state.listaPagina = 1;
+        renderListaBase();
+      }
+    });
     document.getElementById("btn-agregar-estudiante").addEventListener("click", () => {
       abrirModalParticipante("agregar");
     });
     document.getElementById("lista-tabla-wrapper").addEventListener("click", (e) => {
+      const pageBtn = e.target.closest(".page-btn[data-page-scope='lista-base']");
+      if (pageBtn && !pageBtn.disabled) {
+        const page = Number(pageBtn.dataset.page);
+        if (Number.isFinite(page) && page >= 1) {
+          state.listaPagina = page;
+          renderListaBase();
+          desplazarAlInicioDe(document.getElementById("lista-tabla-wrapper"));
+        }
+        return;
+      }
       const btnEdit = e.target.closest(".btn-editar-participante");
       if (btnEdit) {
         const p = state.listaParticipantes[Number(btnEdit.dataset.idx)];
@@ -2913,6 +3467,7 @@
   document.addEventListener("DOMContentLoaded", async () => {
     aplicarTema(obtenerTemaInicial(), false);
     registrarEventos();
+    iniciarStickyDia();
     await cargarConfig();
     await Promise.all([cargarDescargas(), cargarDiasYReporteSilencioso()]);
   });
