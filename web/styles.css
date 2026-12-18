@@ -2601,3 +2601,178 @@ tbody tr.row-clickable {
   justify-content: center;
   gap: 6px;
 }
+
+/* Modales grandes y vistas previas de combinar / reprocesar en lote */
+.modal-card-lg {
+  max-width: 680px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-card-lg > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.modal-card-lg .modal-body {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.reproc-rango-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.reproc-lote-minimo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.combinar-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+}
+
+.combinar-kpi-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+}
+
+.combinar-kpi-card .kpi-label {
+  font-size: 11.5px;
+}
+
+.combinar-kpi-card .kpi-value {
+  font-size: 19px;
+}
+
+.combinar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.combinar-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.combinar-section-header h4 {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  margin: 0;
+}
+
+.combinar-list-scroll {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.combinar-list-table {
+  width: 100%;
+  font-size: 12.5px;
+}
+
+.combinar-list-table th,
+.combinar-list-table td {
+  padding: 6px 10px;
+}
+
+tr.row-inactivo {
+  opacity: 0.68;
+}
+
+tr.row-inactivo:hover {
+  opacity: 0.92;
+}
+
+@media (max-width: 560px) {
+  .reproc-rango-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Faltantes en rango y banner guiado en Subir informes */
+#modal-faltantes-rango {
+  z-index: 110;
+}
+
+.subir-faltantes-card {
+  border-left: 4px solid var(--casi-accent);
+  background: var(--surface-elevated);
+}
+
+.subir-faltantes-card.is-complete {
+  border-left-color: #22c55e;
+}
+
+.faltantes-chips-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.faltante-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--casi-bg);
+  color: var(--casi-text);
+  border: 1px solid var(--casi-border);
+}
+
+.faltante-chip.is-in-downloads {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  border-color: var(--primary-border);
+}
+
+.reproc-faltantes-box {
+  border: 1px solid var(--casi-border);
+  background: var(--casi-bg);
+  color: var(--casi-text);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reproc-faltantes-list {
+  max-height: 160px;
+  overflow-y: auto;
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.descarga-item.is-faltante-match {
+  border-color: var(--casi-accent);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.16);
+}
