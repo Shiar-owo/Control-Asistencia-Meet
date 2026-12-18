@@ -463,9 +463,10 @@ class TestConsultasYReportes(BaseWorkspaceTest):
         filtrados = asistencia.consultar_estudiantes(min_consecutivas=3, base_dir=self.base_dir)
         self.assertEqual([e["correo"] for e in filtrados["estudiantes"]], ["cramirez@ejemplo.test"])
 
-        # Historial de Ana María
+        # Historial de Ana María (de más reciente a más antigua)
         hist = asistencia.historial_estudiante("atorres@ejemplo.test", base_dir=self.base_dir)
-        self.assertEqual([h["asistencia"] for h in hist["historial"]], ["A", "A", "J"])
+        self.assertEqual([h["fecha"] for h in hist["historial"]], ["03-12-2026", "02-12-2026", "01-12-2026"])
+        self.assertEqual([h["asistencia"] for h in hist["historial"]], ["J", "A", "A"])
 
         # Matriz
         matriz = asistencia.obtener_matriz(base_dir=self.base_dir)
@@ -1330,7 +1331,8 @@ class TestCombinarInactivosYReprocesarLote(BaseWorkspaceTest):
 
         hist_ana = asistencia.historial_estudiante("atorres@ejemplo.test", base_dir=self.base_dir)
         self.assertFalse(hist_ana["estudiante"]["activo"])
-        self.assertEqual([h["asistencia"] for h in hist_ana["historial"]], ["A", "J"])
+        self.assertEqual([h["fecha"] for h in hist_ana["historial"]], ["02-12-2026", "01-12-2026"])
+        self.assertEqual([h["asistencia"] for h in hist_ana["historial"]], ["J", "A"])
 
         matriz = asistencia.obtener_matriz(base_dir=self.base_dir)
         fila_ana = next(f for f in matriz["filas"] if f["correo"] == "atorres@ejemplo.test")

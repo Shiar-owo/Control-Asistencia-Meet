@@ -159,7 +159,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 
 3. **Por estudiante**
    - Buscador por apellidos, nombres o correo con filtro **Solo con faltas** y paginación en la lista de estudiantes.
-   - Ficha individual con estadísticas acumuladas e historial cronológico día por día (con día de la semana, filtro **Solo faltas** / `A` / `J`, paginación configurable y acceso directo para editar/justificar).
+   - Ficha individual con estadísticas acumuladas e historial día por día ordenado de más reciente a más antigua (con día de la semana, filtro **Solo faltas** / `A` / `J`, paginación configurable y acceso directo para editar/justificar).
 
 4. **Resumen y Matriz**
    - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.

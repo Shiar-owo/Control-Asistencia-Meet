@@ -1840,7 +1840,7 @@ def consultar_estudiantes(
 
 
 def historial_estudiante(correo, desde=None, hasta=None, base_dir="."):
-    """Devuelve la ficha y el historial cronológico de un estudiante por correo."""
+    """Devuelve la ficha y el historial de un estudiante por correo (de más reciente a más antigua)."""
     correo_obj = norm(correo)
     if not correo_obj:
         raise ValueError("Debe especificar un correo.")
@@ -1850,7 +1850,7 @@ def historial_estudiante(correo, desde=None, hasta=None, base_dir="."):
     info = base_est.get(correo_obj)
 
     historial = []
-    for fecha, _, ruta in reportes:
+    for fecha, _, ruta in reversed(reportes):
         _, datos, cols = _leer_reporte_csv(ruta)
         for reg in _extraer_registros_reporte(datos, cols):
             if norm(reg["correo"]) == correo_obj:

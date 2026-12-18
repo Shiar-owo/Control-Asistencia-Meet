@@ -476,12 +476,13 @@ class TestAppIntegracion(unittest.TestCase):
         self.assertEqual(len(est_filt["estudiantes"]), 1)
         self.assertEqual(est_filt["estudiantes"][0]["correo"], "ddominguez@ejemplo.test")
 
-        # GET /api/estudiante
+        # GET /api/estudiante (ordenado de más reciente a más antigua)
         correo_q = urllib.parse.quote("mbenitez@ejemplo.test")
         status, _, hist = self._request_json("GET", f"/api/estudiante?correo={correo_q}")
         self.assertEqual(status, 200)
         self.assertEqual(hist["estudiante"]["correo"], "mbenitez@ejemplo.test")
-        self.assertEqual([h["asistencia"] for h in hist["historial"]], ["F", "A"])
+        self.assertEqual([h["fecha"] for h in hist["historial"]], ["09-12-2026", "08-12-2026"])
+        self.assertEqual([h["asistencia"] for h in hist["historial"]], ["A", "F"])
 
         # Estudiante inexistente -> 404
         status, _, _ = self._request_json("GET", "/api/estudiante?correo=noexiste@ejemplo.test")
