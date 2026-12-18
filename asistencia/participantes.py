@@ -5,14 +5,11 @@ import os
 import shutil
 import tempfile
 
-from .archivos import _decodificar_texto_csv, _detectar_dialecto, _resolver_columnas, escribir_csv_atomico
+from .archivos import escribir_csv_atomico
 from .constantes import COLUMNA_ESTADO_LISTA, ESTADO_LISTA_ACTIVO, ESTADO_LISTA_INACTIVO
 from .evaluacion import _cargar_participantes_con_estado, _es_fila_activa, cargar_participantes
 from .rutas import ruta_lista
 from .texto_fechas import _coincide_busqueda, norm
-
-import csv
-import io
 
 def listar_participantes(q=None, base_dir="."):
     """Lista los participantes de lista.csv respetando Nombre->apellidos y Apellido->nombres."""

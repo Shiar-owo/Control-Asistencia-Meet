@@ -10,7 +10,6 @@ from .archivos import (
     _decodificar_texto_csv,
     _detectar_dialecto,
     _indice_encabezado_meet,
-    _resolver_columnas,
     extension_informe_soportada,
     leer_filas_archivo,
 )

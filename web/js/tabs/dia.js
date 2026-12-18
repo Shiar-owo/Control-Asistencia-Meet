@@ -7,7 +7,6 @@ import { pedirConfirmacion } from "../ui/modales.js";
 import { renderAuditFueraDeLista, renderTablaAsistenciaHtml } from "../ui/tabla-asistencia.js";
 import { copiarAlPortapapeles, showToast } from "../ui/toast.js";
 import {
-  badgeEstadoHtml,
   debounce,
   dmyToIso,
   escapeHtml,
@@ -16,7 +15,6 @@ import {
   fmtMinutos,
   isoToDmy,
   leerMinimoDeInputs,
-  normTexto,
 } from "../utils/formato.js";
 import {
   desplazarAlInicioDe,

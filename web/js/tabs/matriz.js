@@ -9,14 +9,12 @@ import {
   diaCortoDmy,
   escapeHtml,
   fmtFechaConDia,
-  fmtMinutos,
   isoToDmy,
   normTexto,
 } from "../utils/formato.js";
 import {
   desplazarAlInicioDe,
   paginarArray,
-  renderOpcionesPorPaginaHtml,
   renderPaginacionHtml,
 } from "../utils/paginacion.js";
 

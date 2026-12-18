@@ -20,7 +20,7 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 | El correo no aparece en el informe de Meet | **F** | `No aparece en la lista de Meet` |
 | Aparece, pero con menos del mínimo (por defecto **2 h 35 min** / `155` min) | **F** | `Estuvo <permanencia>, menos de <minimo>` |
 | Aparece con el mínimo o más | **A** | *(vacía)* |
-| Modificado o justificado manualmente desde la interfaz web | **A**, **F** o **J** | Según la observación registrada |
+| Modificado o justificado manualmente desde la interfaz web | **A**, **F** o **J** | Según la observación registrada (los registros `J` y sus observaciones se conservan intactos al reprocesar) |
 
 - Si una persona entró y salió varias veces durante la reunión, se **suman** todas sus conexiones.
 - Solo se evalúan las personas presentes en `lista.csv`. Los correos del informe de Meet que no estén en la lista (monitores, invitados o estudiantes con otro correo) se muestran aparte en la sección de auditoría (*fuera de lista*), sin alterar la lista oficial.

@@ -10,12 +10,10 @@ import {
   debounce,
   escapeHtml,
   fmtTamano,
-  normTexto,
 } from "../utils/formato.js";
 import {
   desplazarAlInicioDe,
   paginarArray,
-  renderOpcionesPorPaginaHtml,
   renderPaginacionHtml,
 } from "../utils/paginacion.js";
 

@@ -5,7 +5,6 @@ import { registrarCoordinador } from "./router.js";
 import { state } from "./state.js";
 import {
   actualizarBadgeDias,
-  actualizarControlesDia,
   actualizarResumenMinimoReprocesar,
   actualizarStickyDia,
   cargarDiasYReporte,

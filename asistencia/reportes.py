@@ -9,11 +9,9 @@ from .archivos import (
     _resolver_columnas,
     escribir_csv_atomico,
     leer_csv,
-    primera_columna,
 )
 from .constantes import (
     ESTADOS_VALIDOS,
-    ETIQUETA_TIEMPO_MINIMO,
     MARGEN_CASI_MINUTOS,
     MINUTOS_MINIMOS,
 )
@@ -23,7 +21,6 @@ from .evaluacion import (
     _es_casi_llego,
     _es_fila_activa,
     cargar_informe_detallado,
-    cargar_participantes,
 )
 from .rutas import _indexar_csv_por_fecha, buscar_raw_por_fecha, buscar_reporte_por_fecha, ruta_lista
 from .texto_fechas import (
@@ -85,7 +82,7 @@ def _leer_reporte_con_meta(ruta):
     clave_cache = None
     try:
         st = os.stat(ruta)
-        clave_cache = (os.path.realpath(ruta), st.st_mtime_ns, st.st_size)
+        clave_cache = (os.path.realpath(ruta), st.st_ino, st.st_mtime_ns, st.st_size)
     except OSError:
         pass
 
