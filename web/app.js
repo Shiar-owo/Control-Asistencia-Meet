@@ -2609,10 +2609,12 @@
     if (estLista && typeof estLista.alerta_faltas === "boolean") {
       alertaDetalle = estLista.alerta_faltas;
     } else {
+      // hist viene ordenado de más reciente a más antigua: la racha actual son las "F" consecutivas al inicio.
       let rachaActual = 0;
-      hist.forEach((h) => {
-        rachaActual = h.asistencia === "F" ? rachaActual + 1 : 0;
-      });
+      for (const h of hist) {
+        if (h.asistencia === "F") rachaActual += 1;
+        else break;
+      }
       alertaDetalle = rachaActual >= 2 || faltas >= 3;
     }
 
