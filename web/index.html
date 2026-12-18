@@ -134,6 +134,38 @@
         </div>
       </div>
 
+      <div id="subir-faltantes-banner" class="card subir-faltantes-card is-hidden" role="status">
+        <div class="card-header">
+          <div class="card-title-row">
+            <span class="card-title-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+            </span>
+            <div>
+              <h2>Informes de Meet pendientes para reprocesar</h2>
+              <p class="muted" id="subir-faltantes-subtitulo"></p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-cerrar-subir-faltantes" aria-label="Ocultar aviso">&times;</button>
+        </div>
+        <div id="subir-faltantes-chips" class="faltantes-chips-list"></div>
+        <p class="muted small-note" id="subir-faltantes-descargas-nota"></p>
+        <div class="toolbar-buttons" style="margin-top: 10px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-subir-faltantes-examinar">
+            Buscar archivos en mi equipo
+          </button>
+          <button type="button" class="btn btn-elevated btn-sm" id="btn-subir-faltantes-descargas">
+            Actualizar Descargas
+          </button>
+          <button type="button" class="btn btn-soft-primary btn-sm" id="btn-subir-faltantes-reprocesar">
+            Volver a reprocesar rango
+          </button>
+        </div>
+      </div>
+
       <div class="card section-hero-card">
         <div class="card-header">
           <div class="card-title-row">
@@ -381,6 +413,14 @@
           </div>
 
           <div class="dia-actions-right">
+            <button type="button" class="btn btn-elevated btn-sm btn-icon" id="btn-abrir-reprocesar-lote" title="Reprocesar todos los días con raw/ o un rango de fechas" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>Reprocesar varios días</span>
+            </button>
             <button type="button" class="btn btn-ghost btn-sm btn-icon dia-reprocesar-toggle" id="btn-dia-toggle-reprocesar" aria-expanded="false" aria-controls="dia-reprocesar-bar" disabled>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
@@ -482,15 +522,25 @@
               <p class="muted" id="matriz-rango-info">Porcentaje de asistencia por sesión registrada.</p>
             </div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm btn-icon" id="btn-abrir-consolidado">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-              <polyline points="14 2 14 8 20 8"></polyline>
-              <line x1="8" y1="13" x2="16" y2="13"></line>
-              <line x1="8" y1="17" x2="16" y2="17"></line>
-            </svg>
-            <span>Abrir consolidado</span>
-          </button>
+          <div class="toolbar-buttons">
+            <button type="button" class="btn btn-elevated btn-sm btn-icon" id="btn-matriz-reprocesar-lote" title="Reprocesar días con raw/ cargados" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>Reprocesar días</span>
+            </button>
+            <button type="button" class="btn btn-primary btn-sm btn-icon" id="btn-abrir-consolidado">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="8" y1="13" x2="16" y2="13"></line>
+                <line x1="8" y1="17" x2="16" y2="17"></line>
+              </svg>
+              <span>Abrir consolidado</span>
+            </button>
+          </div>
         </div>
         <div id="matriz-grafico" class="grafico-container">
           <p class="empty-state">Cargando gráfico de tendencia...</p>
@@ -652,7 +702,7 @@
                   <input type="radio" name="lista-import-modo" value="combinar">
                   <div>
                     <strong>Combinar (agregar nuevos)</strong>
-                    <span class="muted">Mantiene los participantes actuales y añade correos no repetidos.</span>
+                    <span class="muted">Muestra vista previa de nuevos y ausentes; agrega los nuevos y marca como <code>Inactivo</code> a quienes ya no están (sin llenar nuevas asistencias).</span>
                   </div>
                 </label>
               </div>
@@ -670,6 +720,18 @@
         </div>
       </div>
 
+      <div id="lista-banner-reprocesar" class="banner banner-info banner-action is-hidden" role="status">
+        <div>
+          <strong>Lista actualizada:</strong> Puedes reprocesar los reportes de días anteriores para evaluar a los estudiantes recién agregados o reactivados. Quienes pasaron a <code>Inactivo</code> conservarán sus asistencias previas.
+        </div>
+        <div class="toolbar-buttons">
+          <button type="button" class="btn btn-primary btn-xs" id="btn-banner-reprocesar-lote">
+            Reprocesar reportes ahora
+          </button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-cerrar-banner-reprocesar" aria-label="Ocultar aviso">&times;</button>
+        </div>
+      </div>
+
       <div class="card section-hero-card">
         <div class="control-pod lista-toolbar-pod">
           <div class="toolbar-wrap">
@@ -684,6 +746,11 @@
               <input type="search" id="lista-buscar" placeholder="Apellidos, nombres o correo...">
             </div>
             <div class="toolbar-buttons">
+              <div class="pill-group" id="lista-filtro-estado" role="group" aria-label="Filtrar por estado en lista">
+                <button type="button" class="pill-btn is-active" data-lista-estado="">Todos</button>
+                <button type="button" class="pill-btn" data-lista-estado="activos">Activos</button>
+                <button type="button" class="pill-btn" data-lista-estado="inactivos">Inactivos</button>
+              </div>
               <label class="table-page-size" for="lista-por-pagina">
                 <span>Por página</span>
                 <select id="lista-por-pagina">
@@ -695,6 +762,14 @@
                 </select>
               </label>
               <span class="badge badge-neutral" id="lista-contador">0 participantes</span>
+              <button type="button" class="btn btn-elevated btn-icon" id="btn-lista-reprocesar-lote" title="Reprocesar reportes desde raw/" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <polyline points="1 20 1 14 7 14"></polyline>
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                </svg>
+                <span>Reprocesar reportes</span>
+              </button>
               <button type="button" class="btn btn-primary btn-icon" id="btn-agregar-estudiante">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -782,6 +857,12 @@
             <label for="part-correo">Correo electrónico</label>
             <input type="email" id="part-correo" required placeholder="Ej. estudiante@ejemplo.edu.pe">
           </div>
+          <div class="field-group is-hidden" id="part-activo-group">
+            <label class="switch-label">
+              <input type="checkbox" id="part-activo" checked>
+              <span>Considerar en lista activa (llenar asistencias en nuevos reportes)</span>
+            </label>
+          </div>
           <p class="muted small-note">Se guardará un respaldo automático en <code>.backups/</code> antes de modificar <code>lista.csv</code>.</p>
         </div>
         <div class="modal-footer">
@@ -803,6 +884,113 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="btn-confirmar-cancelar" data-close-modal="modal-confirmar">Cancelar</button>
         <button type="button" class="btn btn-primary" id="btn-confirmar-aceptar">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: REPROCESAR POR LOTE (TODOS O RANGO) -->
+  <div class="modal-backdrop is-hidden" id="modal-reprocesar-lote" role="dialog" aria-modal="true" aria-labelledby="modal-reproc-lote-titulo">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="modal-reproc-lote-titulo">Reprocesar reportes desde Meet (raw/)</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-reprocesar-lote" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="form-reprocesar-lote">
+        <div class="modal-body">
+          <div class="banner banner-warning">
+            <strong>Advertencia:</strong> Se sobrescribirán los reportes actuales en <code>reportes/</code> para los días seleccionados usando la lista base vigente y los archivos de Meet cargados en <code>raw/</code>. Los estudiantes marcados como <code>Inactivo</code> conservarán las asistencias que ya tenían en días anteriores; las ediciones manuales o justificaciones (<code>J</code>) de estudiantes activos se recalcularán.
+          </div>
+
+          <div class="field-group">
+            <label>Alcance del reprocesamiento</label>
+            <div class="import-mode-group">
+              <label class="import-mode-option">
+                <input type="radio" name="reproc-lote-modo" value="todos" checked>
+                <div>
+                  <strong>Todos los días con reporte de Meet cargado (<code>raw/</code>)</strong>
+                  <span class="muted">Re-evalúa cronológicamente todas las sesiones disponibles.</span>
+                </div>
+              </label>
+              <label class="import-mode-option">
+                <input type="radio" name="reproc-lote-modo" value="rango">
+                <div>
+                  <strong>Por rango de fechas</strong>
+                  <span class="muted">Re-evalúa únicamente las sesiones cargadas dentro del rango elegido.</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="reproc-rango-grid is-hidden" id="reproc-lote-rango-fields">
+            <div class="field-group">
+              <label for="reproc-lote-desde">Desde</label>
+              <input type="date" id="reproc-lote-desde">
+            </div>
+            <div class="field-group">
+              <label for="reproc-lote-hasta">Hasta</label>
+              <input type="date" id="reproc-lote-hasta">
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>Tiempo mínimo de permanencia</label>
+            <div class="reproc-lote-minimo-row">
+              <label class="inline-field">
+                <span>Horas</span>
+                <input type="number" id="reproc-lote-horas" min="0" max="23" step="1" value="2">
+              </label>
+              <label class="inline-field">
+                <span>Minutos</span>
+                <input type="number" id="reproc-lote-minutos" min="0" max="59" step="1" value="35">
+              </label>
+              <span class="muted mono-text" id="reproc-lote-total">Total: 155 min (2 h 35 min)</span>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="chip-btn btn-reproc-lote-preset" id="btn-reproc-lote-defecto" data-minimo="155">2 h 35 min (Defecto)</button>
+              <button type="button" class="chip-btn btn-reproc-lote-preset" data-minimo="120">2 h 00 min</button>
+              <button type="button" class="chip-btn btn-reproc-lote-preset" data-minimo="90">1 h 30 min</button>
+            </div>
+          </div>
+
+          <div class="modal-info-box" id="reproc-lote-resumen">
+            Calculando días disponibles...
+          </div>
+          <div class="reproc-faltantes-box is-hidden" id="reproc-lote-faltantes-box"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-reprocesar-lote">Cancelar</button>
+          <button type="submit" class="btn btn-danger" id="btn-confirmar-reprocesar-lote">Sobrescribir y reprocesar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADVERTENCIA DE DÍAS SIN INFORME DE MEET EN RANGO -->
+  <div class="modal-backdrop is-hidden" id="modal-faltantes-rango" role="dialog" aria-modal="true" aria-labelledby="modal-faltantes-rango-titulo">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="modal-faltantes-rango-titulo">Informes de Meet no encontrados en el rango</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-faltantes-rango" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body" id="faltantes-rango-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-faltantes-rechazar">Rechazar y subir informes</button>
+        <button type="button" class="btn btn-danger" id="btn-faltantes-aceptar">Aceptar y reprocesar disponibles</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMAR COMBINACIÓN DE LISTA BASE -->
+  <div class="modal-backdrop is-hidden" id="modal-confirmar-combinar" role="dialog" aria-modal="true" aria-labelledby="modal-combinar-titulo">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="modal-combinar-titulo">Confirmar combinación de lista base</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-confirmar-combinar" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body" id="combinar-preview-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-confirmar-combinar-cancelar" data-close-modal="modal-confirmar-combinar">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btn-confirmar-combinar-aceptar">Confirmar y combinar</button>
       </div>
     </div>
   </div>

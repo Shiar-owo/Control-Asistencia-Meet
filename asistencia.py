@@ -22,6 +22,12 @@ MINUTOS_MINIMOS = 155  # 2 h 35 min
 MARGEN_CASI_MINUTOS = 10
 ESTADOS_VALIDOS = ("A", "F", "J")
 ETIQUETA_TIEMPO_MINIMO = "Tiempo mínimo considerado:"
+COLUMNA_ESTADO_LISTA = "Estado"
+ESTADO_LISTA_ACTIVO = "Activo"
+ESTADO_LISTA_INACTIVO = "Inactivo"
+_VALORES_ESTADO_INACTIVO = frozenset({
+    "inactivo", "inactiva", "retirado", "retirada", "baja", "no", "false", "0",
+})
 DIAS_SEMANA = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 DIAS_SEMANA_CORTOS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 EXTENSIONES_INFORME_SOPORTADAS = (".csv", ".xlsx", ".xlsm", ".ods")
@@ -879,6 +885,39 @@ def cargar_participantes(ruta):
     return enc, datos, nom_i, ape_i, cor_i
 
 
+def _es_participante_activo(valor):
+    """True si el valor de la columna Estado corresponde a un participante activo."""
+    v = norm(valor)
+    if not v:
+        return True
+    return v not in _VALORES_ESTADO_INACTIVO
+
+
+def _indice_columna_estado(encabezados, excluir=None):
+    """Retorna el índice de la columna Estado en lista.csv, o None si no existe."""
+    excl = excluir or set()
+    for i, h in enumerate(encabezados):
+        if i in excl:
+            continue
+        if norm(h) in ("estado", "estado_lista", "estado lista"):
+            return i
+    return None
+
+
+def _es_fila_activa(fila, est_i):
+    """True si la fila de lista.csv representa un participante activo."""
+    if est_i is None or est_i >= len(fila):
+        return True
+    return _es_participante_activo(fila[est_i])
+
+
+def _cargar_participantes_con_estado(ruta):
+    """Igual que cargar_participantes, añadiendo el índice de la columna Estado (o None)."""
+    enc, datos, nom_i, ape_i, cor_i = cargar_participantes(ruta)
+    est_i = _indice_columna_estado(enc, excluir={nom_i, ape_i, cor_i})
+    return enc, datos, nom_i, ape_i, cor_i, est_i
+
+
 def _coincide_busqueda(q, *campos):
     """True si todos los tokens de q aparecen (en cualquier orden) en el texto de los campos.
 
@@ -949,11 +988,14 @@ def _es_casi_llego(estado, minutos, minimo, margen_casi, obs=""):
 def evaluar_asistencia(ruta_lista_csv, ruta_informe_csv, minimo=MINUTOS_MINIMOS, margen_casi=MARGEN_CASI_MINUTOS):
     """Evalúa la asistencia cruzando lista.csv con el informe de Meet solo por correo normalizado."""
     detallado = cargar_informe_detallado(ruta_informe_csv)
-    enc, filas, nom_i, ape_i, cor_i = cargar_participantes(ruta_lista_csv)
+    enc, filas, nom_i, ape_i, cor_i, est_i = _cargar_participantes_con_estado(ruta_lista_csv)
+    indices_salida = [i for i in range(len(enc)) if i != est_i]
 
     evaluados = []
     correos_lista = set()
     for fila in filas:
+        if not _es_fila_activa(fila, est_i):
+            continue
         correo_norm = norm(fila[cor_i])
         if correo_norm:
             correos_lista.add(correo_norm)
@@ -968,7 +1010,7 @@ def evaluar_asistencia(ruta_lista_csv, ruta_informe_csv, minimo=MINUTOS_MINIMOS,
             obs = ""
         casi_llego = _es_casi_llego(estado, minutos, minimo, margen_casi, obs)
         perm_str = fmt(minutos or 0)
-        fila_csv = fila + [perm_str, estado, obs]
+        fila_csv = [fila[i] for i in indices_salida] + [perm_str, estado, obs]
         reg = {
             "apellidos": fila[nom_i],
             "nombres": fila[ape_i],
@@ -1004,7 +1046,7 @@ def evaluar_asistencia(ruta_lista_csv, ruta_informe_csv, minimo=MINUTOS_MINIMOS,
     fuera_de_lista = _calcular_fuera_de_lista(detallado, correos_lista, registros)
 
     return {
-        "encabezado_salida": [c.strip() for c in enc] + ["Permanencia", "Asistencia", "Observaciones"],
+        "encabezado_salida": [enc[i].strip() for i in indices_salida] + ["Permanencia", "Asistencia", "Observaciones"],
         "filas_csv": filas_csv,
         "registros": registros,
         "resumen": resumen,
@@ -1109,6 +1151,96 @@ def ingestar_informe(
     }
 
 
+def _preservar_filas_inactivos_en_reproceso(
+    eval_res,
+    ruta_rep_previo,
+    correos_inactivos,
+    raw_ruta,
+    minimo,
+    margen_casi,
+):
+    """Preserva registros históricos de participantes inactivos al reprocesar un reporte previo."""
+    if not ruta_rep_previo or not correos_inactivos:
+        return 0
+    try:
+        enc_prev, datos_prev, cols_prev, _ = _leer_reporte_con_meta(ruta_rep_previo)
+    except ValueError:
+        return 0
+    if not enc_prev or not datos_prev or cols_prev.get("cor") is None:
+        return 0
+
+    enc_salida = eval_res["encabezado_salida"]
+    cols_dest = _resolver_columnas(enc_salida, [
+        ("cor", ["correo", "email", "e-mail"]),
+        ("asis", ["asistencia"]),
+        ("perm", ["permanencia"]),
+        ("obs", ["observacion", "observaciones"]),
+        ("nom", ["nombre"]),
+        ("ape", ["apellido"]),
+    ])
+    dest_por_norm = {}
+    for idx_d, h_d in enumerate(enc_salida):
+        dest_por_norm.setdefault(norm(h_d), idx_d)
+
+    correos_activos = {norm(r["correo"]) for r in eval_res["registros"] if norm(r["correo"])}
+    vistos_inactivos = set()
+    combinados = []
+    for fila_csv, reg in zip(eval_res["filas_csv"], eval_res["registros"]):
+        combinados.append(((norm(reg["apellidos"]), norm(reg["nombres"])), fila_csv, reg))
+
+    preservados = 0
+    for fila_prev in datos_prev:
+        c_norm = norm(fila_prev[cols_prev["cor"]])
+        if not c_norm or c_norm not in correos_inactivos:
+            continue
+        if c_norm in correos_activos or c_norm in vistos_inactivos:
+            continue
+        vistos_inactivos.add(c_norm)
+
+        nueva_fila = [""] * len(enc_salida)
+        for idx_p, h_p in enumerate(enc_prev):
+            idx_d = dest_por_norm.get(norm(h_p))
+            if idx_d is not None and idx_p < len(fila_prev):
+                nueva_fila[idx_d] = fila_prev[idx_p]
+        for campo in ("nom", "ape", "cor", "perm", "asis", "obs"):
+            idx_p = cols_prev.get(campo)
+            idx_d = cols_dest.get(campo)
+            if idx_p is not None and idx_d is not None and idx_p < len(fila_prev):
+                nueva_fila[idx_d] = fila_prev[idx_p]
+
+        reg_prev = _extraer_registros_reporte(
+            [fila_prev],
+            cols_prev,
+            margen_casi=margen_casi,
+            minimo_ref=minimo,
+        )[0]
+        combinados.append(((norm(reg_prev["apellidos"]), norm(reg_prev["nombres"])), nueva_fila, reg_prev))
+        preservados += 1
+
+    if preservados > 0:
+        combinados.sort(key=lambda item: item[0])
+        eval_res["filas_csv"] = [item[1] for item in combinados]
+        eval_res["registros"] = [item[2] for item in combinados]
+        registros = eval_res["registros"]
+        total, asistencias, faltas, justificados, porcentaje = _contar_estados(registros)
+        casi_cnt = sum(1 for r in registros if r["casi_llego"])
+        eval_res["resumen"] = {
+            "total": total,
+            "asistencias": asistencias,
+            "faltas": faltas,
+            "justificados": justificados,
+            "porcentaje": porcentaje,
+            "casi_llego": casi_cnt,
+            "minimo": minimo,
+            "minimo_fmt": fmt(minimo),
+        }
+        correos_todos = {norm(r["correo"]) for r in registros if norm(r["correo"])}
+        detallado = cargar_informe_detallado(raw_ruta)
+        eval_res["fuera_de_lista"] = _calcular_fuera_de_lista(detallado, correos_todos, registros)
+
+    return preservados
+
+
 def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=MARGEN_CASI_MINUTOS):
     """Re-evalúa el raw de una fecha y escribe reportes/DD-MM-YYYY.csv atómicamente."""
     fecha = parse_fecha_str(fecha_str)
@@ -1117,6 +1249,22 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
         raise FileNotFoundError(f"No existe informe raw para la fecha {fecha:%d-%m-%Y}.")
     lista_ruta = ruta_lista(base_dir=base_dir)
     eval_res = evaluar_asistencia(lista_ruta, raw_ruta, minimo=minimo, margen_casi=margen_casi)
+
+    _, datos_lista, _, _, cor_i, est_i = _cargar_participantes_con_estado(lista_ruta)
+    correos_inactivos = {
+        norm(f[cor_i]) for f in datos_lista
+        if not _es_fila_activa(f, est_i) and norm(f[cor_i])
+    }
+    ruta_rep_previo = buscar_reporte_por_fecha(fecha, base_dir=base_dir)
+    preservados_inactivos = _preservar_filas_inactivos_en_reproceso(
+        eval_res,
+        ruta_rep_previo,
+        correos_inactivos,
+        raw_ruta,
+        minimo,
+        margen_casi,
+    )
+
     archivo = nombre_archivo_fecha(fecha)
     reporte_ruta = os.path.join(base_dir, "reportes", archivo)
     escribir_reporte_csv(reporte_ruta, eval_res["encabezado_salida"], eval_res["filas_csv"], minimo)
@@ -1131,9 +1279,118 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
         "minimo_considerado": int(minimo),
         "minimo_considerado_fmt": formatear_minimo_considerado(minimo),
         "minimo_estimado": False,
+        "preservados_inactivos": preservados_inactivos,
         "resumen": eval_res["resumen"],
         "registros": eval_res["registros"],
         "fuera_de_lista": eval_res["fuera_de_lista"],
+    }
+
+
+def listar_raws(base_dir="."):
+    """Lista los informes raw/ disponibles ordenados cronológicamente con conteo de justificados previos."""
+    por_fecha = _indexar_csv_por_fecha(os.path.join(base_dir, "raw"))
+    raws = []
+    for fecha, (_, nombre_raw, _) in sorted(por_fecha.items(), key=lambda kv: kv[0]):
+        ruta_rep = buscar_reporte_por_fecha(fecha, base_dir=base_dir)
+        justificados = 0
+        if ruta_rep:
+            try:
+                _, datos, cols, _ = _leer_reporte_con_meta(ruta_rep)
+                if cols.get("asis") is not None:
+                    asis_i = cols["asis"]
+                    justificados = sum(
+                        1 for fila in datos
+                        if asis_i < len(fila) and fila[asis_i].strip().upper() == "J"
+                    )
+            except ValueError:
+                justificados = 0
+        raws.append({
+            "fecha": f"{fecha:%d-%m-%Y}",
+            "fecha_iso": f"{fecha:%Y-%m-%d}",
+            "dia_semana": nombre_dia_semana(fecha),
+            "archivo_raw": nombre_raw,
+            "tiene_reporte": ruta_rep is not None,
+            "justificados": justificados,
+        })
+    return raws
+
+
+def reprocesar_dias(
+    minimo=MINUTOS_MINIMOS,
+    desde=None,
+    hasta=None,
+    base_dir=".",
+    margen_casi=MARGEN_CASI_MINUTOS,
+):
+    """Reprocesa todos los informes raw/ disponibles (o los comprendidos en un rango de fechas)."""
+    if int(minimo) < 1:
+        raise ValueError("El tiempo mínimo debe ser mayor o igual a 1 minuto.")
+    d_desde = parse_fecha_str(desde) if desde else None
+    d_hasta = parse_fecha_str(hasta) if hasta else None
+    if d_desde is not None and d_hasta is not None and d_desde > d_hasta:
+        raise ValueError(
+            f"Rango de fechas inválido: 'desde' ({d_desde:%d-%m-%Y}) es posterior a 'hasta' ({d_hasta:%d-%m-%Y})."
+        )
+
+    ruta_lista(base_dir=base_dir)
+    por_fecha_raw = _indexar_csv_por_fecha(os.path.join(base_dir, "raw"))
+    fechas_raw = []
+    for fecha in sorted(por_fecha_raw.keys()):
+        if d_desde is not None and fecha < d_desde:
+            continue
+        if d_hasta is not None and fecha > d_hasta:
+            continue
+        fechas_raw.append(fecha)
+
+    reportes_en_rango, _, _ = _filtrar_reportes_rango(desde=desde, hasta=hasta, base_dir=base_dir)
+    omitidos_sin_raw = [
+        f"{fecha:%d-%m-%Y}"
+        for fecha, _, _ in reportes_en_rango
+        if fecha not in por_fecha_raw
+    ]
+
+    if not fechas_raw:
+        raise ValueError(
+            "No se encontraron informes de Meet cargados (raw/) para reprocesar en el rango seleccionado."
+        )
+
+    resultados = []
+    errores = []
+    for fecha in fechas_raw:
+        try:
+            res = reprocesar_dia(
+                fecha,
+                minimo=int(minimo),
+                base_dir=base_dir,
+                margen_casi=margen_casi,
+            )
+            resultados.append({
+                "fecha": res["fecha"],
+                "dia_semana": res["dia_semana"],
+                "archivo": res["archivo"],
+                "preservados_inactivos": res["preservados_inactivos"],
+                "resumen": res["resumen"],
+            })
+        except ValueError as exc:
+            errores.append({
+                "fecha": f"{fecha:%d-%m-%Y}",
+                "dia_semana": nombre_dia_semana(fecha),
+                "error": str(exc),
+            })
+
+    return {
+        "ok": len(errores) == 0,
+        "minimo_considerado": int(minimo),
+        "minimo_considerado_fmt": formatear_minimo_considerado(minimo),
+        "desde": f"{d_desde:%d-%m-%Y}" if d_desde else None,
+        "hasta": f"{d_hasta:%d-%m-%Y}" if d_hasta else None,
+        "total_encontrados": len(fechas_raw),
+        "procesados": len(resultados),
+        "errores_count": len(errores),
+        "omitidos_sin_raw": omitidos_sin_raw,
+        "preservados_inactivos_total": sum(r["preservados_inactivos"] for r in resultados),
+        "resultados": resultados,
+        "errores": errores,
     }
 
 
@@ -1439,7 +1696,7 @@ def _sembrar_estudiantes_desde_lista(base_dir="."):
         ruta = ruta_lista(base_dir=base_dir)
     except FileNotFoundError:
         return estudiantes
-    _, datos, nom_i, ape_i, cor_i = cargar_participantes(ruta)
+    _, datos, nom_i, ape_i, cor_i, est_i = _cargar_participantes_con_estado(ruta)
     for fila in datos:
         correo_n = norm(fila[cor_i])
         if not correo_n:
@@ -1448,6 +1705,7 @@ def _sembrar_estudiantes_desde_lista(base_dir="."):
             "apellidos": fila[nom_i],
             "nombres": fila[ape_i],
             "correo": fila[cor_i],
+            "activo": _es_fila_activa(fila, est_i),
             "historial": [],
         }
     return estudiantes
@@ -1491,6 +1749,7 @@ def consultar_estudiantes(
                     "apellidos": reg["apellidos"],
                     "nombres": reg["nombres"],
                     "correo": reg["correo"],
+                    "activo": True,
                     "historial": [],
                 }
             acum[c_norm]["historial"].append((fecha, reg))
@@ -1512,6 +1771,7 @@ def consultar_estudiantes(
             "apellidos": info["apellidos"],
             "nombres": info["nombres"],
             "correo": info["correo"],
+            "activo": info.get("activo", True),
             "dias_totales": dias_totales,
             "asistencias": asistencias,
             "faltas": faltas,
@@ -1567,6 +1827,7 @@ def historial_estudiante(correo, desde=None, hasta=None, base_dir="."):
                         "apellidos": reg["apellidos"],
                         "nombres": reg["nombres"],
                         "correo": reg["correo"],
+                        "activo": True,
                     }
                 historial.append({
                     "fecha": f"{fecha:%d-%m-%Y}",
@@ -1587,6 +1848,7 @@ def historial_estudiante(correo, desde=None, hasta=None, base_dir="."):
             "apellidos": info["apellidos"],
             "nombres": info["nombres"],
             "correo": info["correo"],
+            "activo": info.get("activo", True),
         },
         "historial": historial,
     }
@@ -1627,6 +1889,7 @@ def obtener_matriz(desde=None, hasta=None, q=None, base_dir="."):
                     "apellidos": reg["apellidos"],
                     "nombres": reg["nombres"],
                     "correo": reg["correo"],
+                    "activo": True,
                     "celdas": {},
                 }
             acum[c_norm]["celdas"][fecha_str] = {
@@ -1646,6 +1909,7 @@ def obtener_matriz(desde=None, hasta=None, q=None, base_dir="."):
             "apellidos": info["apellidos"],
             "nombres": info["nombres"],
             "correo": info["correo"],
+            "activo": info.get("activo", True),
             "asistencias": a,
             "faltas": f,
             "justificados": j,
@@ -1729,19 +1993,21 @@ def exportar_consolidado(desde=None, hasta=None, base_dir="."):
 def listar_participantes(q=None, base_dir="."):
     """Lista los participantes de lista.csv respetando Nombre->apellidos y Apellido->nombres."""
     ruta = ruta_lista(base_dir=base_dir)
-    _, datos, nom_i, ape_i, cor_i = cargar_participantes(ruta)
-    participantes = [
-        {
+    _, datos, nom_i, ape_i, cor_i, est_i = _cargar_participantes_con_estado(ruta)
+    participantes = []
+    for fila in datos:
+        activo = _es_fila_activa(fila, est_i)
+        participantes.append({
             "apellidos": fila[nom_i],
             "nombres": fila[ape_i],
             "correo": fila[cor_i],
-        }
-        for fila in datos
-    ]
+            "activo": activo,
+            "estado": ESTADO_LISTA_ACTIVO if activo else ESTADO_LISTA_INACTIVO,
+        })
     if q and q.strip():
         participantes = [
             p for p in participantes
-            if _coincide_busqueda(q, p["apellidos"], p["nombres"], p["correo"])
+            if _coincide_busqueda(q, p["apellidos"], p["nombres"], p["correo"], p["estado"])
         ]
     participantes.sort(key=lambda p: (norm(p["apellidos"]), norm(p["nombres"])))
     return participantes
@@ -1780,8 +2046,8 @@ def agregar_participante(apellidos, nombres, correo, base_dir="."):
         # Primera vez: crear lista.csv con el encabezado estándar.
         ruta = os.path.join(base_dir, "lista.csv")
         escribir_csv_atomico(ruta, ["Nombre", "Apellido", "Correo"], [[ape, nom, cor]])
-        return {"apellidos": ape, "nombres": nom, "correo": cor}
-    enc, datos, nom_i, ape_i, cor_i = cargar_participantes(ruta)
+        return {"apellidos": ape, "nombres": nom, "correo": cor, "activo": True, "estado": ESTADO_LISTA_ACTIVO}
+    enc, datos, nom_i, ape_i, cor_i, est_i = _cargar_participantes_con_estado(ruta)
     cor_norm = norm(cor)
     if any(norm(fila[cor_i]) == cor_norm for fila in datos):
         raise ValueError(f"Ya existe un participante con el correo '{cor}'.")
@@ -1791,13 +2057,15 @@ def agregar_participante(apellidos, nombres, correo, base_dir="."):
     nueva[nom_i] = ape
     nueva[ape_i] = nom
     nueva[cor_i] = cor
+    if est_i is not None:
+        nueva[est_i] = ESTADO_LISTA_ACTIVO
     datos.append(nueva)
     datos.sort(key=lambda r: (norm(r[nom_i]), norm(r[ape_i])))
     escribir_csv_atomico(ruta, [c.strip() for c in enc], datos)
-    return {"apellidos": ape, "nombres": nom, "correo": cor}
+    return {"apellidos": ape, "nombres": nom, "correo": cor, "activo": True, "estado": ESTADO_LISTA_ACTIVO}
 
 
-def editar_participante(correo_original, apellidos, nombres, correo_nuevo, base_dir="."):
+def editar_participante(correo_original, apellidos, nombres, correo_nuevo, base_dir=".", activo=None):
     """Actualiza un participante en lista.csv identificado por correo_original previo respaldo."""
     ape, nom, cor_nuevo = _validar_datos_participante(apellidos, nombres, correo_nuevo)
     orig_norm = norm(correo_original)
@@ -1805,7 +2073,7 @@ def editar_participante(correo_original, apellidos, nombres, correo_nuevo, base_
         raise ValueError("Debe indicar el correo original del participante.")
 
     ruta = ruta_lista(base_dir=base_dir)
-    enc, datos, nom_i, ape_i, cor_i = cargar_participantes(ruta)
+    enc, datos, nom_i, ape_i, cor_i, est_i = _cargar_participantes_con_estado(ruta)
 
     objetivo = None
     for fila in datos:
@@ -1824,9 +2092,28 @@ def editar_participante(correo_original, apellidos, nombres, correo_nuevo, base_
     objetivo[nom_i] = ape
     objetivo[ape_i] = nom
     objetivo[cor_i] = cor_nuevo
+
+    if activo is not None:
+        es_activo = bool(activo)
+        if not es_activo and est_i is None:
+            enc = list(enc) + [COLUMNA_ESTADO_LISTA]
+            est_i = len(enc) - 1
+            for fila in datos:
+                fila.append(ESTADO_LISTA_ACTIVO)
+        if est_i is not None:
+            objetivo[est_i] = ESTADO_LISTA_ACTIVO if es_activo else ESTADO_LISTA_INACTIVO
+    else:
+        es_activo = _es_fila_activa(objetivo, est_i)
+
     datos.sort(key=lambda r: (norm(r[nom_i]), norm(r[ape_i])))
     escribir_csv_atomico(ruta, [c.strip() for c in enc], datos)
-    return {"apellidos": ape, "nombres": nom, "correo": cor_nuevo}
+    return {
+        "apellidos": ape,
+        "nombres": nom,
+        "correo": cor_nuevo,
+        "activo": es_activo,
+        "estado": ESTADO_LISTA_ACTIVO if es_activo else ESTADO_LISTA_INACTIVO,
+    }
 
 
 def eliminar_participante(correo, base_dir="."):
@@ -1858,12 +2145,8 @@ def eliminar_participante(correo, base_dir="."):
     return eliminado
 
 
-def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
-    """Importa participantes a lista.csv desde bytes CSV en modo 'reemplazar' o 'combinar'."""
-    modo_norm = (modo or "reemplazar").strip().lower()
-    if modo_norm not in ("reemplazar", "combinar"):
-        raise ValueError("El modo de importación debe ser 'reemplazar' o 'combinar'.")
-
+def _parsear_lista_csv_bytes(contenido_bytes):
+    """Valida y normaliza bytes de un CSV de lista base sin tocar disco permanente."""
     data = contenido_bytes.encode("utf-8-sig") if isinstance(contenido_bytes, str) else contenido_bytes
     if not data or not data.strip():
         raise ValueError("El archivo CSV de lista está vacío.")
@@ -1874,7 +2157,7 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
             tmp_path = tmp.name
             tmp.write(data)
             tmp.flush()
-        enc_in, datos_in, nom_in, ape_in, cor_in = cargar_participantes(tmp_path)
+        enc_in, datos_in, nom_in, ape_in, cor_in, est_in = _cargar_participantes_con_estado(tmp_path)
     finally:
         if tmp_path and os.path.exists(tmp_path):
             try:
@@ -1884,7 +2167,7 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
 
     filas_validas = []
     vistos_in = set()
-    omitidos = 0
+    omitidos_dup_archivo = 0
     sin_correo = 0
     for fila in datos_in:
         fila = [(c or "").strip() for c in fila]
@@ -1893,13 +2176,159 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
             sin_correo += 1
             continue
         if cor_norm in vistos_in:
-            omitidos += 1
+            omitidos_dup_archivo += 1
             continue
         vistos_in.add(cor_norm)
         filas_validas.append(fila)
 
     if not filas_validas:
         raise ValueError("El archivo CSV no contiene participantes con correo válido.")
+
+    return enc_in, filas_validas, nom_in, ape_in, cor_in, est_in, omitidos_dup_archivo, sin_correo
+
+
+def previsualizar_importar_lista_csv(contenido_bytes, modo="combinar", base_dir="."):
+    """Calcula quiénes se agregarán, desactivarán o reactivarán al importar un CSV sin modificar disco."""
+    modo_norm = (modo or "combinar").strip().lower()
+    if modo_norm not in ("reemplazar", "combinar"):
+        raise ValueError("El modo de importación debe ser 'reemplazar' o 'combinar'.")
+
+    _, filas_validas, nom_in, ape_in, cor_in, _, omitidos_dup_archivo, sin_correo = _parsear_lista_csv_bytes(
+        contenido_bytes
+    )
+
+    try:
+        ruta_existente = ruta_lista(base_dir=base_dir)
+    except FileNotFoundError:
+        ruta_existente = None
+
+    if ruta_existente is None:
+        nuevos = [
+            {"apellidos": f[nom_in], "nombres": f[ape_in], "correo": f[cor_in]}
+            for f in filas_validas
+        ]
+        nuevos.sort(key=lambda p: (norm(p["apellidos"]), norm(p["nombres"])))
+        return {
+            "ok": True,
+            "modo": modo_norm,
+            "lista_existe": False,
+            "total_actual": 0,
+            "activos_actual": 0,
+            "inactivos_actual": 0,
+            "total_archivo": len(filas_validas),
+            "nuevos": nuevos,
+            "desactivados": [],
+            "reactivados": [],
+            "ya_inactivos": [],
+            "mantenidos_count": 0,
+            "omitidos_duplicados": omitidos_dup_archivo,
+            "omitidos_sin_correo": sin_correo,
+            "total_resultante": len(nuevos),
+            "activos_resultante": len(nuevos),
+        }
+
+    _, datos_ex, nom_ex, ape_ex, cor_ex, est_ex = _cargar_participantes_con_estado(ruta_existente)
+    existentes_por_correo = {}
+    activos_actual = 0
+    inactivos_actual = 0
+    for fila in datos_ex:
+        c_norm = norm(fila[cor_ex])
+        if not c_norm:
+            continue
+        activo = _es_fila_activa(fila, est_ex)
+        if activo:
+            activos_actual += 1
+        else:
+            inactivos_actual += 1
+        existentes_por_correo[c_norm] = {
+            "apellidos": (fila[nom_ex] or "").strip(),
+            "nombres": (fila[ape_ex] or "").strip(),
+            "correo": (fila[cor_ex] or "").strip(),
+            "activo": activo,
+        }
+
+    correos_in = {norm(f[cor_in]) for f in filas_validas}
+    nuevos = []
+    reactivados = []
+    mantenidos_count = 0
+    omitidos_duplicados = omitidos_dup_archivo
+    for fila in filas_validas:
+        c_norm = norm(fila[cor_in])
+        ex = existentes_por_correo.get(c_norm)
+        if ex is None:
+            nuevos.append({
+                "apellidos": fila[nom_in],
+                "nombres": fila[ape_in],
+                "correo": fila[cor_in],
+            })
+        else:
+            omitidos_duplicados += 1
+            if not ex["activo"]:
+                reactivados.append({
+                    "apellidos": ex["apellidos"],
+                    "nombres": ex["nombres"],
+                    "correo": ex["correo"],
+                })
+            else:
+                mantenidos_count += 1
+
+    desactivados = []
+    ya_inactivos = []
+    for c_norm, ex in existentes_por_correo.items():
+        if c_norm not in correos_in:
+            item = {
+                "apellidos": ex["apellidos"],
+                "nombres": ex["nombres"],
+                "correo": ex["correo"],
+            }
+            if ex["activo"]:
+                desactivados.append(item)
+            else:
+                ya_inactivos.append(item)
+
+    clave_orden = lambda p: (norm(p["apellidos"]), norm(p["nombres"]))
+    nuevos.sort(key=clave_orden)
+    desactivados.sort(key=clave_orden)
+    reactivados.sort(key=clave_orden)
+    ya_inactivos.sort(key=clave_orden)
+
+    total_actual = len(datos_ex)
+    if modo_norm == "combinar":
+        total_resultante = total_actual + len(nuevos)
+        activos_resultante = mantenidos_count + len(reactivados) + len(nuevos)
+    else:
+        total_resultante = len(filas_validas)
+        activos_resultante = len(filas_validas)
+
+    return {
+        "ok": True,
+        "modo": modo_norm,
+        "lista_existe": True,
+        "total_actual": total_actual,
+        "activos_actual": activos_actual,
+        "inactivos_actual": inactivos_actual,
+        "total_archivo": len(filas_validas),
+        "nuevos": nuevos,
+        "desactivados": desactivados,
+        "reactivados": reactivados,
+        "ya_inactivos": ya_inactivos,
+        "mantenidos_count": mantenidos_count,
+        "omitidos_duplicados": omitidos_duplicados,
+        "omitidos_sin_correo": sin_correo,
+        "total_resultante": total_resultante,
+        "activos_resultante": activos_resultante,
+    }
+
+
+def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
+    """Importa participantes a lista.csv desde bytes CSV en modo 'reemplazar' o 'combinar'."""
+    modo_norm = (modo or "reemplazar").strip().lower()
+    if modo_norm not in ("reemplazar", "combinar"):
+        raise ValueError("El modo de importación debe ser 'reemplazar' o 'combinar'.")
+
+    enc_in, filas_validas, nom_in, ape_in, cor_in, est_in, omitidos, sin_correo = _parsear_lista_csv_bytes(
+        contenido_bytes
+    )
 
     try:
         ruta_existente = ruta_lista(base_dir=base_dir)
@@ -1914,15 +2343,54 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
     else:
         destino = os.path.join(base_dir, "lista.csv")
 
+    desactivados = 0
+    reactivados = 0
+
     if modo_norm == "combinar" and ruta_existente:
-        enc_ex, datos_ex, nom_ex, ape_ex, cor_ex = cargar_participantes(ruta_existente)
-        correos_ex = {norm(f[cor_ex]) for f in datos_ex if norm(f[cor_ex])}
+        enc_ex, datos_ex, nom_ex, ape_ex, cor_ex, est_ex = _cargar_participantes_con_estado(ruta_existente)
+        enc_ex = [c.strip() for c in enc_ex]
         final_rows = [[(c or "").strip() for c in f] for f in datos_ex]
+
+        correos_in = {norm(f[cor_in]) for f in filas_validas}
+        habra_inactivos = any(
+            norm(f[cor_ex]) not in correos_in
+            for f in final_rows
+            if norm(f[cor_ex])
+        )
+        if est_ex is None and habra_inactivos:
+            enc_ex.append(COLUMNA_ESTADO_LISTA)
+            est_ex = len(enc_ex) - 1
+            for f in final_rows:
+                f.append(ESTADO_LISTA_ACTIVO)
+
+        correos_ex = set()
+        for f in final_rows:
+            c_norm = norm(f[cor_ex])
+            if not c_norm:
+                continue
+            correos_ex.add(c_norm)
+            estaba_activo = _es_fila_activa(f, est_ex)
+            if c_norm in correos_in:
+                if est_ex is not None:
+                    f[est_ex] = ESTADO_LISTA_ACTIVO
+                if not estaba_activo:
+                    reactivados += 1
+            else:
+                if est_ex is not None:
+                    f[est_ex] = ESTADO_LISTA_INACTIVO
+                if estaba_activo:
+                    desactivados += 1
+
         idx_in = {}
         for j, h in enumerate(enc_in):
             idx_in.setdefault(norm(h), j)
         claves_in = {nom_in, ape_in, cor_in}
+        if est_in is not None:
+            claves_in.add(est_in)
         claves_ex = {nom_ex, ape_ex, cor_ex}
+        if est_ex is not None:
+            claves_ex.add(est_ex)
+
         agregados = 0
         for fila in filas_validas:
             cor_norm = norm(fila[cor_in])
@@ -1934,6 +2402,8 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
             nueva[nom_ex] = fila[nom_in]
             nueva[ape_ex] = fila[ape_in]
             nueva[cor_ex] = fila[cor_in]
+            if est_ex is not None:
+                nueva[est_ex] = ESTADO_LISTA_ACTIVO
             for j, h in enumerate(enc_ex):
                 if j in claves_ex:
                     continue
@@ -1943,22 +2413,30 @@ def importar_lista_csv(contenido_bytes, modo="reemplazar", base_dir="."):
             final_rows.append(nueva)
             agregados += 1
         final_rows.sort(key=lambda r: (norm(r[nom_ex]), norm(r[ape_ex])))
-        escribir_csv_atomico(destino, [c.strip() for c in enc_ex], final_rows)
+        escribir_csv_atomico(destino, enc_ex, final_rows)
     else:
         final_rows = sorted(filas_validas, key=lambda r: (norm(r[nom_in]), norm(r[ape_in])))
         agregados = len(final_rows)
         escribir_csv_atomico(destino, [c.strip() for c in enc_in], final_rows)
+
+    participantes_res = listar_participantes(base_dir=base_dir)
+    activos_res = sum(1 for p in participantes_res if p["activo"])
+    inactivos_res = len(participantes_res) - activos_res
 
     return {
         "ok": True,
         "modo": modo_norm,
         "total": len(final_rows),
         "agregados": agregados,
+        "desactivados": desactivados,
+        "reactivados": reactivados,
+        "activos": activos_res,
+        "inactivos": inactivos_res,
         "omitidos_duplicados": omitidos,
         "omitidos_sin_correo": sin_correo,
         "respaldo": respaldo_nombre,
         "ruta": destino,
-        "participantes": listar_participantes(base_dir=base_dir),
+        "participantes": participantes_res,
     }
 
 

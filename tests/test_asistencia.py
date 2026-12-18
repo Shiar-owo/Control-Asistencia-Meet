@@ -900,11 +900,14 @@ class TestAuditoriaNucleo(BaseWorkspaceTest):
         ])
         res = asistencia.importar_lista_csv(entrada, modo="combinar", base_dir=self.base_dir)
         self.assertEqual(res["agregados"], 1)
+        self.assertEqual(res["desactivados"], 1)
         self.assertEqual(res["omitidos_sin_correo"], 1)
         filas = _leer_csv(os.path.join(self.base_dir, "lista.csv"))
-        self.assertEqual(filas[0], enc)
+        self.assertEqual(filas[0], enc + ["Estado"])
+        ana = [f for f in filas[1:] if f[2] == "ana@ejemplo.test"][0]
         luis = [f for f in filas[1:] if f[2] == "luis@ejemplo.test"][0]
-        self.assertEqual(luis, ["Luis", "Vega", "luis@ejemplo.test", "G2"])
+        self.assertEqual(ana, ["Ana", "Soto", "ana@ejemplo.test", "G1", "Inactivo"])
+        self.assertEqual(luis, ["Luis", "Vega", "luis@ejemplo.test", "G2", "Activo"])
 
     # 12
     def test_consultar_estudiantes_deduplica_correo_en_reporte(self):
@@ -1137,6 +1140,210 @@ class TestFormatosExcelYOds(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             asistencia.ingestar_informe("08-12-2026.xls", b"dummy", base_dir=self.base_dir)
         self.assertIn(".xls", str(cm.exception))
+
+
+class TestCombinarInactivosYReprocesarLote(BaseWorkspaceTest):
+    """Pruebas de vista previa al combinar, estado Inactivo y reprocesamiento por lote."""
+
+    ENC_MEET = ["Nombre", "Apellido", "Correo electrónico", "Duración"]
+
+    def _meet(self, filas):
+        return _bytes_csv(self.ENC_MEET, filas)
+
+    def _ingestar(self, fecha, filas, **kw):
+        return asistencia.ingestar_informe(
+            f"{fecha}.csv", self._meet(filas), base_dir=self.base_dir, **kw
+        )
+
+    def test_previsualizar_importar_lista_csv_no_modifica_disco(self):
+        nueva = _bytes_csv(
+            self.enc_lista,
+            [
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test"],
+                ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test"],
+                ["Elena", "Vargas Solís", "evargas@ejemplo.test"],
+            ],
+        )
+        prev = asistencia.previsualizar_importar_lista_csv(nueva, modo="combinar", base_dir=self.base_dir)
+        self.assertTrue(prev["ok"])
+        self.assertEqual([p["correo"] for p in prev["nuevos"]], ["evargas@ejemplo.test"])
+        self.assertEqual(
+            sorted(p["correo"] for p in prev["desactivados"]),
+            ["atorres@ejemplo.test", "cramirez@ejemplo.test"],
+        )
+        self.assertEqual(prev["reactivados"], [])
+        self.assertEqual(prev["mantenidos_count"], 2)
+        self.assertEqual(prev["total_resultante"], 5)
+        self.assertEqual(prev["activos_resultante"], 3)
+        # No debe crear respaldos ni modificar lista.csv
+        self.assertFalse(os.path.exists(os.path.join(self.base_dir, ".backups")))
+        self.assertEqual(len(asistencia.listar_participantes(base_dir=self.base_dir)), 4)
+
+        # Cuando lista.csv no existe aún
+        with tempfile.TemporaryDirectory() as vacio:
+            prev_nuevo = asistencia.previsualizar_importar_lista_csv(nueva, modo="combinar", base_dir=vacio)
+            self.assertFalse(prev_nuevo["lista_existe"])
+            self.assertEqual(len(prev_nuevo["nuevos"]), 3)
+            self.assertEqual(prev_nuevo["desactivados"], [])
+
+    def test_combinar_sin_bajas_no_agrega_columna_estado_y_reactivacion_funciona(self):
+        # Si todos los actuales siguen en la nueva lista, no añade columna Estado
+        mismos_mas_uno = _bytes_csv(
+            self.enc_lista,
+            self.participantes_base + [["Elena", "Vargas Solís", "evargas@ejemplo.test"]],
+        )
+        res1 = asistencia.importar_lista_csv(mismos_mas_uno, modo="combinar", base_dir=self.base_dir)
+        self.assertEqual(res1["agregados"], 1)
+        self.assertEqual(res1["desactivados"], 0)
+        enc1 = _leer_csv(os.path.join(self.base_dir, "lista.csv"))[0]
+        self.assertNotIn("Estado", enc1)
+
+        # Ahora falta atorres@ejemplo.test -> pasa a Inactivo
+        sin_ana = _bytes_csv(
+            self.enc_lista,
+            [p for p in self.participantes_base if p[2] != "atorres@ejemplo.test"]
+            + [["Elena", "Vargas Solís", "evargas@ejemplo.test"]],
+        )
+        res2 = asistencia.importar_lista_csv(sin_ana, modo="combinar", base_dir=self.base_dir)
+        self.assertEqual(res2["desactivados"], 1)
+        por_correo = {p["correo"]: p for p in asistencia.listar_participantes(base_dir=self.base_dir)}
+        self.assertFalse(por_correo["atorres@ejemplo.test"]["activo"])
+        self.assertEqual(por_correo["atorres@ejemplo.test"]["estado"], "Inactivo")
+
+        # Si Ana vuelve en una nueva combinación -> se reactiva
+        prev_react = asistencia.previsualizar_importar_lista_csv(mismos_mas_uno, modo="combinar", base_dir=self.base_dir)
+        self.assertEqual([p["correo"] for p in prev_react["reactivados"]], ["atorres@ejemplo.test"])
+        res3 = asistencia.importar_lista_csv(mismos_mas_uno, modo="combinar", base_dir=self.base_dir)
+        self.assertEqual(res3["reactivados"], 1)
+        por_correo3 = {p["correo"]: p for p in asistencia.listar_participantes(base_dir=self.base_dir)}
+        self.assertTrue(por_correo3["atorres@ejemplo.test"]["activo"])
+
+        # editar_participante puede cambiar activo manualmente
+        editado = asistencia.editar_participante(
+            "atorres@ejemplo.test",
+            "Torres Vega",
+            "Ana María",
+            "atorres@ejemplo.test",
+            base_dir=self.base_dir,
+            activo=False,
+        )
+        self.assertFalse(editado["activo"])
+        self.assertEqual(editado["estado"], "Inactivo")
+
+    def test_inactivos_excluidos_de_nuevos_reportes_y_preservados_al_reprocesar(self):
+        # Día 1 y Día 2 con lista original (4 estudiantes)
+        self._ingestar("01-12-2026", [
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"],
+            ["Ana", "Torres", "atorres@ejemplo.test", "2 h 45 min"],
+        ])
+        self._ingestar("02-12-2026", [
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"],
+            ["Elena", "Vargas", "evargas@ejemplo.test", "2 h 50 min"],  # aún no estaba en lista
+        ])
+        # Justificar a Ana en Día 2
+        asistencia.actualizar_registro(
+            "02-12-2026", "atorres@ejemplo.test", "J", "Permiso médico", base_dir=self.base_dir
+        )
+
+        # Combinar nueva lista: agrega Elena (evargas), quita Ana (atorres -> Inactivo)
+        nueva_lista = _bytes_csv(
+            self.enc_lista,
+            [
+                ["José Luis", "Pérez Gómez", "jperez@ejemplo.test"],
+                ["Lucía Sofía", "Quispe Mamani", "lquispe@ejemplo.test"],
+                ["Carlos Eduardo", "Ramírez Díaz", "cramirez@ejemplo.test"],
+                ["Elena", "Vargas Solís", "evargas@ejemplo.test"],
+            ],
+        )
+        asistencia.importar_lista_csv(nueva_lista, modo="combinar", base_dir=self.base_dir)
+
+        # Día 3 (nuevo): Ana NO aparece en el reporte diario ni se llena su asistencia; Estado no se filtra al CSV
+        res_d3 = self._ingestar("03-12-2026", [
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"],
+            ["Elena", "Vargas", "evargas@ejemplo.test", "2 h 40 min"],
+        ])
+        correos_d3 = {r["correo"] for r in res_d3["registros"]}
+        self.assertNotIn("atorres@ejemplo.test", correos_d3)
+        self.assertIn("evargas@ejemplo.test", correos_d3)
+        enc_d3 = _leer_csv(os.path.join(self.base_dir, "reportes", "03-12-2026.csv"))[1]
+        self.assertNotIn("Estado", enc_d3)
+
+        # Reprocesar Día 2: Elena ahora se evalúa (A), Ana conserva su "J" y observación, y NO aparece en fuera_de_lista
+        reproc_d2 = asistencia.reprocesar_dia("02-12-2026", minimo=155, base_dir=self.base_dir)
+        self.assertEqual(reproc_d2["preservados_inactivos"], 1)
+        por_c_d2 = {r["correo"]: r for r in reproc_d2["registros"]}
+        self.assertEqual(por_c_d2["evargas@ejemplo.test"]["asistencia"], "A")
+        self.assertEqual(por_c_d2["atorres@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_d2["atorres@ejemplo.test"]["observaciones"], "Permiso médico")
+        self.assertNotIn("atorres@ejemplo.test", {f["correo"] for f in reproc_d2["fuera_de_lista"]})
+
+        # Reprocesar Día 1: Ana conserva su "A" previa y NO aparece en fuera_de_lista aunque estuvo en Meet
+        reproc_d1 = asistencia.reprocesar_dia("01-12-2026", minimo=155, base_dir=self.base_dir)
+        por_c_d1 = {r["correo"]: r for r in reproc_d1["registros"]}
+        self.assertEqual(por_c_d1["atorres@ejemplo.test"]["asistencia"], "A")
+        self.assertNotIn("atorres@ejemplo.test", {f["correo"] for f in reproc_d1["fuera_de_lista"]})
+
+        # Consultas globales: Ana sigue registrada como activo=False, con 2 días (A, J) y '—' en Día 3
+        cons = asistencia.consultar_estudiantes(base_dir=self.base_dir)
+        est_map = {e["correo"]: e for e in cons["estudiantes"]}
+        self.assertFalse(est_map["atorres@ejemplo.test"]["activo"])
+        self.assertEqual(est_map["atorres@ejemplo.test"]["dias_totales"], 2)
+
+        hist_ana = asistencia.historial_estudiante("atorres@ejemplo.test", base_dir=self.base_dir)
+        self.assertFalse(hist_ana["estudiante"]["activo"])
+        self.assertEqual([h["asistencia"] for h in hist_ana["historial"]], ["A", "J"])
+
+        matriz = asistencia.obtener_matriz(base_dir=self.base_dir)
+        fila_ana = next(f for f in matriz["filas"] if f["correo"] == "atorres@ejemplo.test")
+        self.assertFalse(fila_ana["activo"])
+        self.assertIn("01-12-2026", fila_ana["celdas"])
+        self.assertIn("02-12-2026", fila_ana["celdas"])
+        self.assertNotIn("03-12-2026", fila_ana["celdas"])
+
+    def test_listar_raws_y_reprocesar_dias_todos_y_rango(self):
+        self._ingestar("01-12-2026", [["José", "Pérez", "jperez@ejemplo.test", "2 h 10 min"]])  # 130 min
+        self._ingestar("02-12-2026", [["José", "Pérez", "jperez@ejemplo.test", "2 h 10 min"]])  # 130 min
+        self._ingestar("03-12-2026", [["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"]])  # 160 min
+        # Reporte sin raw en 04-12-2026
+        _escribir_csv(
+            os.path.join(self.base_dir, "reportes", "04-12-2026.csv"),
+            ["Apellido", "Nombre", "Correo", "Permanencia", "Asistencia", "Observaciones"],
+            [["José Luis", "Pérez Gómez", "jperez@ejemplo.test", "2 h 40 min", "A", ""]],
+        )
+        asistencia.actualizar_registro("01-12-2026", "lquispe@ejemplo.test", "J", "Permiso", base_dir=self.base_dir)
+
+        raws = asistencia.listar_raws(base_dir=self.base_dir)
+        self.assertEqual([r["fecha"] for r in raws], ["01-12-2026", "02-12-2026", "03-12-2026"])
+        self.assertEqual(raws[0]["justificados"], 1)
+        self.assertTrue(all(r["tiene_reporte"] for r in raws))
+
+        # Reprocesar por rango 02-12 a 04-12 con mínimo 125 min -> procesa 02 y 03, omite 04 sin raw
+        res_rango = asistencia.reprocesar_dias(
+            minimo=125, desde="02-12-2026", hasta="04-12-2026", base_dir=self.base_dir
+        )
+        self.assertTrue(res_rango["ok"])
+        self.assertEqual(res_rango["procesados"], 2)
+        self.assertEqual(res_rango["omitidos_sin_raw"], ["04-12-2026"])
+        rep_d2 = asistencia.obtener_reporte("02-12-2026", base_dir=self.base_dir)
+        self.assertEqual(rep_d2["minimo_considerado"], 125)
+        self.assertEqual(rep_d2["resumen"]["asistencias"], 1)
+        # Día 1 no fue tocado por el rango
+        rep_d1 = asistencia.obtener_reporte("01-12-2026", base_dir=self.base_dir)
+        self.assertEqual(rep_d1["minimo_considerado"], 155)
+        self.assertEqual(rep_d1["resumen"]["justificados"], 1)
+
+        # Reprocesar todos con mínimo 155 -> Día 2 vuelve a 0 asistencias
+        res_todos = asistencia.reprocesar_dias(minimo=155, base_dir=self.base_dir)
+        self.assertEqual(res_todos["procesados"], 3)
+        self.assertEqual(asistencia.obtener_reporte("02-12-2026", base_dir=self.base_dir)["resumen"]["asistencias"], 0)
+
+        # Errores de validación
+        with self.assertRaises(ValueError):
+            asistencia.reprocesar_dias(minimo=0, base_dir=self.base_dir)
+        with self.assertRaises(ValueError):
+            asistencia.reprocesar_dias(desde="10-12-2026", hasta="01-12-2026", base_dir=self.base_dir)
+        with self.assertRaises(ValueError):
+            asistencia.reprocesar_dias(desde="20-12-2026", hasta="25-12-2026", base_dir=self.base_dir)
 
 
 if __name__ == "__main__":

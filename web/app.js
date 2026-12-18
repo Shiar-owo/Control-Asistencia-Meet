@@ -31,6 +31,7 @@
     diaAuditPagina: 1,
     diaAuditPorPagina: 10,
     subirOcultarMonitores: false,
+    raws: [],
     estudiantesLista: [],
     estudianteSeleccionadoCorreo: "",
     estudianteDetalle: null,
@@ -48,12 +49,16 @@
     matrizPagina: 1,
     matrizPorPagina: 25,
     listaParticipantes: [],
+    listaFiltroEstado: "",
     listaPagina: 1,
     listaPorPagina: 25,
     listaArchivoPendiente: null,
     justificarCtx: null,
     participanteCtx: null,
     confirmCallback: null,
+    combinarResolve: null,
+    faltantesRangoResolve: null,
+    subirFaltantesCtx: null,
   };
 
   // -------------------------------------------------------------------------
@@ -309,10 +314,91 @@
     return d ? DIAS_SEMANA_CORTOS[d.getDay()] : "";
   }
 
+  function parseIsoLocal(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "").trim());
+    if (!m) return null;
+    const anio = Number(m[1]);
+    const mes = Number(m[2]);
+    const dia = Number(m[3]);
+    const d = new Date(anio, mes - 1, dia);
+    if (d.getFullYear() !== anio || d.getMonth() !== mes - 1 || d.getDate() !== dia) {
+      return null;
+    }
+    return d;
+  }
+
   function fmtFechaConDia(dmy, diaServidor = null) {
     if (!dmy) return "";
     const dia = diaSemanaDmy(dmy, diaServidor);
     return dia ? `${dmy} (${dia})` : String(dmy);
+  }
+
+  function fmtDiaComaFecha(dmy, diaServidor = null) {
+    if (!dmy) return "";
+    const dia = diaSemanaDmy(dmy, diaServidor);
+    return dia ? `${dia}, ${dmy}` : String(dmy);
+  }
+
+  function enumerarDiasRangoIso(desdeIso, hastaIso, maxDias = 366) {
+    const dIni = parseIsoLocal(desdeIso);
+    const dFin = parseIsoLocal(hastaIso);
+    if (!dIni || !dFin || dIni > dFin) {
+      return { dias: [], truncado: false };
+    }
+    const dias = [];
+    const cursor = new Date(dIni.getTime());
+    let truncado = false;
+    while (cursor <= dFin) {
+      if (dias.length >= maxDias) {
+        truncado = true;
+        break;
+      }
+      const anio = cursor.getFullYear();
+      const mes = String(cursor.getMonth() + 1).padStart(2, "0");
+      const dia = String(cursor.getDate()).padStart(2, "0");
+      const fecha_iso = `${anio}-${mes}-${dia}`;
+      const fecha = `${dia}-${mes}-${anio}`;
+      const dia_semana = DIAS_SEMANA[cursor.getDay()];
+      dias.push({ fecha, fecha_iso, dia_semana });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return { dias, truncado };
+  }
+
+  function calcularFaltantesEnRango(desdeIso, hastaIso) {
+    const todasFechasIso = [
+      ...(state.raws || []).map((r) => r.fecha_iso),
+      ...(state.dias || []).map((d) => d.fecha_iso),
+    ]
+      .filter(Boolean)
+      .sort();
+
+    let effDesdeIso = desdeIso;
+    let effHastaIso = hastaIso;
+    if (!effDesdeIso && effHastaIso) {
+      effDesdeIso = todasFechasIso.length && todasFechasIso[0] < effHastaIso
+        ? todasFechasIso[0]
+        : effHastaIso;
+    } else if (effDesdeIso && !effHastaIso) {
+      const ultima = todasFechasIso.length ? todasFechasIso[todasFechasIso.length - 1] : effDesdeIso;
+      effHastaIso = ultima > effDesdeIso ? ultima : effDesdeIso;
+    }
+
+    if (!effDesdeIso || !effHastaIso || effDesdeIso > effHastaIso) {
+      return { dias: [], truncado: false, effDesdeIso, effHastaIso };
+    }
+
+    const { dias: todosDias, truncado } = enumerarDiasRangoIso(effDesdeIso, effHastaIso);
+    const fechasRawSet = new Set((state.raws || []).map((r) => r.fecha_iso));
+    const fechasDiasSet = new Set((state.dias || []).map((d) => d.fecha_iso));
+    const faltantes = todosDias
+      .filter((d) => !fechasRawSet.has(d.fecha_iso))
+      .map((d) => ({
+        ...d,
+        tiene_reporte: fechasDiasSet.has(d.fecha_iso),
+      }));
+
+    return { dias: faltantes, truncado, effDesdeIso, effHastaIso };
   }
 
   function fmtMesClave(mesClave) {
@@ -542,14 +628,24 @@
       document.getElementById("subir-minutos").value = String(m);
       document.getElementById("dia-reprocesar-horas").value = String(h);
       document.getElementById("dia-reprocesar-minutos").value = String(m);
+      const loteH = document.getElementById("reproc-lote-horas");
+      const loteM = document.getElementById("reproc-lote-minutos");
+      if (loteH) loteH.value = String(h);
+      if (loteM) loteM.value = String(m);
       document.getElementById("btn-restaurar-minimo").textContent = `Restaurar ${fmtMinutos(def)}`;
       const presetDef = document.getElementById("btn-preset-defecto");
       if (presetDef) {
         presetDef.dataset.minimo = String(def);
         presetDef.textContent = `${fmtMinutos(def)} (Defecto)`;
       }
+      const presetLoteDef = document.getElementById("btn-reproc-lote-defecto");
+      if (presetLoteDef) {
+        presetLoteDef.dataset.minimo = String(def);
+        presetLoteDef.textContent = `${fmtMinutos(def)} (Defecto)`;
+      }
       actualizarResumenMinimoSubir();
       actualizarResumenMinimoReprocesar();
+      actualizarResumenMinimoReprocLote();
 
       const alertaLista = document.getElementById("alerta-sin-lista");
       alertaLista.classList.toggle("is-hidden", Boolean(cfg.lista_existe));
@@ -631,6 +727,7 @@
         badgeDesc.classList.toggle("is-hidden", pendientes === 0);
       }
       renderDescargas();
+      renderSubirFaltantesBanner();
     } catch (err) {
       cont.innerHTML = `<p class="empty-state">${escapeHtml(err.message)}</p>`;
     }
@@ -650,13 +747,20 @@
 
     const pag = paginarArray(state.descargas, state.descargasPagina, state.descargasPorPagina);
     state.descargasPagina = pag.pagina;
+    const faltantesSet = new Set(
+      ((state.subirFaltantesCtx && state.subirFaltantesCtx.dias) || []).map((d) => d.fecha)
+    );
 
     cont.innerHTML = pag.items
       .map((item, i) => {
         const realIdx = pag.inicio + i;
+        const esFaltanteMatch = Boolean(item.fecha_detectada && faltantesSet.has(item.fecha_detectada));
         const fechaBadge = item.fecha_detectada
           ? `<span class="badge badge-primary">${escapeHtml(fmtFechaConDia(item.fecha_detectada, item.dia_semana_detectado))}</span>`
           : `<span class="badge badge-casi">Sin fecha detectada</span>`;
+        const faltanteBadge = esFaltanteMatch
+          ? `<span class="badge badge-casi">Faltante del rango</span>`
+          : "";
         const estadoBadge = item.ya_procesado
           ? `<span class="badge badge-neutral">Ya procesado</span>`
           : `<span class="badge badge-a">Pendiente</span>`;
@@ -667,11 +771,12 @@
              </label>`
           : "";
         return `
-          <div class="descarga-item">
+          <div class="descarga-item ${esFaltanteMatch ? "is-faltante-match" : ""}">
             <div class="descarga-top">
               <span class="descarga-nombre">${escapeHtml(item.nombre)}</span>
               <div class="badges-inline">
                 ${fechaBadge}
+                ${faltanteBadge}
                 ${estadoBadge}
               </div>
             </div>
@@ -960,6 +1065,13 @@
             : `${okCount} informes procesados correctamente.`,
           "success"
         );
+        if (state.subirFaltantesCtx && Array.isArray(state.subirFaltantesCtx.dias)) {
+          const procesadas = new Set(finales.filter((r) => r.ok && r.fecha).map((r) => r.fecha));
+          state.subirFaltantesCtx.dias = state.subirFaltantesCtx.dias.filter(
+            (d) => !procesadas.has(d.fecha)
+          );
+          renderSubirFaltantesBanner();
+        }
         cargarDescargas();
         actualizarBadgeDias();
       }
@@ -1428,6 +1540,8 @@
     try {
       const data = await apiJson("/api/dias");
       state.dias = data.dias || [];
+      state.raws = data.raws || [];
+      actualizarBotonesReprocesarLote();
       const badgeDias = document.getElementById("tab-badge-dias");
       if (badgeDias) {
         badgeDias.textContent = String(state.dias.length);
@@ -1819,6 +1933,393 @@
     }
   }
 
+  function actualizarBotonesReprocesarLote() {
+    const hayRaws = Array.isArray(state.raws) && state.raws.length > 0;
+    const ids = [
+      "btn-abrir-reprocesar-lote",
+      "btn-matriz-reprocesar-lote",
+      "btn-lista-reprocesar-lote",
+    ];
+    ids.forEach((id) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.disabled = !hayRaws;
+      btn.title = hayRaws
+        ? "Reprocesar reportes usando los archivos Meet cargados en raw/"
+        : "No hay archivos raw/ cargados para reprocesar";
+    });
+  }
+
+  function actualizarResumenMinimoReprocLote() {
+    const total = leerMinimoDeInputs("reproc-lote-horas", "reproc-lote-minutos");
+    const el = document.getElementById("reproc-lote-total");
+    if (el) {
+      el.textContent = total >= 1
+        ? `Total: ${total} min (${fmtMinutos(total)})`
+        : `Total: ${total} min (inválido)`;
+    }
+    return total;
+  }
+
+  function actualizarResumenReprocesarLote() {
+    const modoRadio = document.querySelector('input[name="reproc-lote-modo"]:checked');
+    const modo = modoRadio ? modoRadio.value : "todos";
+    const rangoFields = document.getElementById("reproc-lote-rango-fields");
+    if (rangoFields) rangoFields.classList.toggle("is-hidden", modo !== "rango");
+
+    const desdeIso = document.getElementById("reproc-lote-desde").value;
+    const hastaIso = document.getElementById("reproc-lote-hasta").value;
+    const minimo = actualizarResumenMinimoReprocLote();
+    const resumenEl = document.getElementById("reproc-lote-resumen");
+    const faltantesBox = document.getElementById("reproc-lote-faltantes-box");
+    const btnConfirmar = document.getElementById("btn-confirmar-reprocesar-lote");
+    const ocultarFaltantes = () => {
+      if (faltantesBox) {
+        faltantesBox.classList.add("is-hidden");
+        faltantesBox.innerHTML = "";
+      }
+    };
+
+    if (!state.raws.length) {
+      if (resumenEl) {
+        resumenEl.innerHTML = `<span class="field-error">No hay informes de Meet cargados en <code>raw/</code> para reprocesar.</span>`;
+      }
+      ocultarFaltantes();
+      if (btnConfirmar) btnConfirmar.disabled = true;
+      return;
+    }
+
+    if (modo === "rango" && !desdeIso && !hastaIso) {
+      if (resumenEl) {
+        resumenEl.innerHTML = `<span class="field-error">Selecciona al menos una fecha ("Desde" o "Hasta") para el rango.</span>`;
+      }
+      ocultarFaltantes();
+      if (btnConfirmar) btnConfirmar.disabled = true;
+      return;
+    }
+
+    if (modo === "rango" && desdeIso && hastaIso && desdeIso > hastaIso) {
+      if (resumenEl) {
+        resumenEl.innerHTML = `<span class="field-error">El rango de fechas es inválido: "Desde" no puede ser posterior a "Hasta".</span>`;
+      }
+      ocultarFaltantes();
+      if (btnConfirmar) btnConfirmar.disabled = true;
+      return;
+    }
+
+    const rawsFiltrados = state.raws.filter((r) => {
+      if (modo !== "rango") return true;
+      if (desdeIso && r.fecha_iso < desdeIso) return false;
+      if (hastaIso && r.fecha_iso > hastaIso) return false;
+      return true;
+    });
+
+    const fechasRawSet = new Set(state.raws.map((r) => r.fecha_iso));
+    const omitidosSinRaw = state.dias.filter((d) => {
+      if (modo === "rango") {
+        if (desdeIso && d.fecha_iso < desdeIso) return false;
+        if (hastaIso && d.fecha_iso > hastaIso) return false;
+      }
+      return !fechasRawSet.has(d.fecha_iso);
+    });
+
+    const totalJustificados = rawsFiltrados.reduce((acc, r) => acc + (Number(r.justificados) || 0), 0);
+    const faltantes = modo === "rango"
+      ? calcularFaltantesEnRango(desdeIso, hastaIso)
+      : { dias: [], truncado: false };
+
+    if (faltantesBox && modo === "rango" && faltantes.dias.length > 0) {
+      const itemsHtml = faltantes.dias
+        .map(
+          (d) =>
+            `<li><strong>${escapeHtml(fmtDiaComaFecha(d.fecha, d.dia_semana))}</strong>${d.tiene_reporte ? ' <span class="badge badge-neutral">Tiene reporte sin raw</span>' : ""}</li>`
+        )
+        .join("");
+      const btnSubirDirecto = rawsFiltrados.length === 0
+        ? `<div><button type="button" class="btn btn-primary btn-sm btn-ir-subir-desde-lote">Buscar y subir informes de estos días</button></div>`
+        : "";
+      faltantesBox.innerHTML = `
+        <div><strong>Días sin informe de Meet cargado en <code>raw/</code> (${faltantes.dias.length}${faltantes.truncado ? "+" : ""}):</strong></div>
+        <ul class="reproc-faltantes-list">${itemsHtml}</ul>
+        ${btnSubirDirecto}
+      `;
+      faltantesBox.classList.remove("is-hidden");
+    } else {
+      ocultarFaltantes();
+    }
+
+    if (!rawsFiltrados.length) {
+      if (resumenEl) {
+        resumenEl.innerHTML = `<span class="field-error">No hay archivos <code>raw/</code> dentro del rango seleccionado.</span>`;
+      }
+      if (btnConfirmar) btnConfirmar.disabled = true;
+      return;
+    }
+
+    const primero = rawsFiltrados[0];
+    const ultimo = rawsFiltrados[rawsFiltrados.length - 1];
+    const spanTxt = rawsFiltrados.length === 1
+      ? fmtFechaConDia(primero.fecha, primero.dia_semana)
+      : `del ${fmtFechaConDia(primero.fecha, primero.dia_semana)} al ${fmtFechaConDia(ultimo.fecha, ultimo.dia_semana)}`;
+
+    const notas = [];
+    if (totalJustificados > 0) {
+      notas.push(`Se recalcularán <strong>${totalJustificados}</strong> registro(s) actualmente justificado(s) (<code>J</code>) de participantes activos.`);
+    }
+    if (omitidosSinRaw.length > 0) {
+      notas.push(`Se omitirán <strong>${omitidosSinRaw.length}</strong> reporte(s) sin archivo <code>raw/</code> asociado.`);
+    }
+
+    if (resumenEl) {
+      resumenEl.innerHTML = `
+        <div>Se reprocesarán <strong>${rawsFiltrados.length}</strong> día(s) (${escapeHtml(spanTxt)}) con mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong> (${minimo} min).</div>
+        ${notas.length ? `<div class="muted">${notas.join(" ")}</div>` : ""}
+      `;
+    }
+    if (btnConfirmar) {
+      btnConfirmar.disabled = minimo < 1;
+    }
+  }
+
+  async function abrirModalReprocesarLote({ desdeIso = "", hastaIso = "", minimo = null } = {}) {
+    try {
+      const data = await apiJson("/api/dias");
+      state.dias = data.dias || [];
+      state.raws = data.raws || [];
+      actualizarBotonesReprocesarLote();
+    } catch (_e) {
+      // Continuar con lo que haya en memoria
+    }
+
+    const def = Number(minimo) >= 1 ? Number(minimo) : Number(state.config.minimo_defecto) || 155;
+    document.getElementById("reproc-lote-horas").value = String(Math.floor(def / 60));
+    document.getElementById("reproc-lote-minutos").value = String(def % 60);
+
+    const usarRango = Boolean(desdeIso || hastaIso);
+    document.querySelectorAll('input[name="reproc-lote-modo"]').forEach((r) => {
+      r.checked = r.value === (usarRango ? "rango" : "todos");
+    });
+    document.getElementById("reproc-lote-desde").value = desdeIso || "";
+    document.getElementById("reproc-lote-hasta").value = hastaIso || "";
+
+    actualizarResumenReprocesarLote();
+    abrirModal("modal-reprocesar-lote");
+  }
+
+  function pedirConfirmacionFaltantesRango({ faltantes, disponiblesCount, minimo, truncado }) {
+    return new Promise((resolve) => {
+      const body = document.getElementById("faltantes-rango-body");
+      const listaHtml = faltantes
+        .map(
+          (d) =>
+            `<li><strong>${escapeHtml(fmtDiaComaFecha(d.fecha, d.dia_semana))}</strong>${d.tiene_reporte ? ' <span class="badge badge-neutral">Tiene reporte sin raw</span>' : ""}</li>`
+        )
+        .join("");
+
+      body.innerHTML = `
+        <div class="banner banner-warning">
+          <strong>Atención:</strong> En el rango seleccionado no se encontraron informes de Meet (<code>raw/</code>) para <strong>${faltantes.length}${truncado ? "+" : ""}</strong> día(s).
+        </div>
+        <div class="combinar-section">
+          <div class="combinar-section-header">
+            <h4>Días sin informe de Meet</h4>
+            <span class="badge badge-casi">${faltantes.length}${truncado ? "+" : ""}</span>
+          </div>
+          <div class="reproc-faltantes-box">
+            <ul class="reproc-faltantes-list">${listaHtml}</ul>
+          </div>
+        </div>
+        <p style="margin: 0;">
+          Si eliges <strong>Aceptar y reprocesar disponibles</strong>, se reprocesarán únicamente los <strong>${disponiblesCount}</strong> día(s) que sí tienen informe en <code>raw/</code> (con mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong>).
+        </p>
+        <p class="muted" style="margin: 0; font-size: 12.5px;">
+          Si eliges <strong>Rechazar y subir informes</strong>, irás al panel <strong>Subir informes</strong> para buscar y cargar los archivos de Meet de estos días antes de reprocesar.
+        </p>
+      `;
+
+      const btnAceptar = document.getElementById("btn-faltantes-aceptar");
+      if (state.faltantesRangoResolve) state.faltantesRangoResolve("cancelar");
+      const cb = (decision) => {
+        if (state.faltantesRangoResolve === cb) state.faltantesRangoResolve = null;
+        cerrarModal("modal-faltantes-rango");
+        resolve(decision);
+      };
+      state.faltantesRangoResolve = cb;
+      abrirModal("modal-faltantes-rango");
+      btnAceptar.focus();
+    });
+  }
+
+  function renderSubirFaltantesBanner() {
+    const banner = document.getElementById("subir-faltantes-banner");
+    const ctx = state.subirFaltantesCtx;
+    if (!banner) return;
+    if (!ctx) {
+      banner.classList.add("is-hidden");
+      return;
+    }
+
+    const subtitulo = document.getElementById("subir-faltantes-subtitulo");
+    const chipsEl = document.getElementById("subir-faltantes-chips");
+    const notaEl = document.getElementById("subir-faltantes-descargas-nota");
+    const rangoDesc = [
+      ctx.desdeIso ? fmtDiaComaFecha(isoToDmy(ctx.desdeIso)) : null,
+      ctx.hastaIso ? fmtDiaComaFecha(isoToDmy(ctx.hastaIso)) : null,
+    ]
+      .filter(Boolean)
+      .join(" → ");
+
+    if (!ctx.dias.length) {
+      banner.classList.add("is-complete");
+      if (subtitulo) {
+        subtitulo.textContent = `Todos los informes faltantes del rango${rangoDesc ? ` (${rangoDesc})` : ""} ya fueron cargados.`;
+      }
+      if (chipsEl) {
+        chipsEl.innerHTML = `<span class="badge badge-a">Listo para reprocesar el rango completo</span>`;
+      }
+      if (notaEl) {
+        notaEl.textContent = 'Haz clic en "Volver a reprocesar rango" para recalcular todos los días.';
+      }
+      banner.classList.remove("is-hidden");
+      return;
+    }
+
+    banner.classList.remove("is-complete");
+    if (subtitulo) {
+      subtitulo.textContent = `Faltan ${ctx.dias.length} día(s) por cargar${rangoDesc ? ` en el rango ${rangoDesc}` : ""}. Selecciónalos desde Descargas o arrástralos manualmente.`;
+    }
+
+    const descargasFechas = new Set(
+      (state.descargas || []).map((d) => d.fecha_detectada).filter(Boolean)
+    );
+    let coincidenciasDescargas = 0;
+    if (chipsEl) {
+      chipsEl.innerHTML = ctx.dias
+        .map((d) => {
+          const enDesc = descargasFechas.has(d.fecha);
+          if (enDesc) coincidenciasDescargas += 1;
+          return `<span class="faltante-chip ${enDesc ? "is-in-downloads" : ""}">${escapeHtml(fmtDiaComaFecha(d.fecha, d.dia_semana))}${enDesc ? ' <span class="badge badge-primary">En Descargas</span>' : ""}</span>`;
+        })
+        .join("");
+    }
+    if (notaEl) {
+      notaEl.textContent = coincidenciasDescargas > 0
+        ? `Se detectaron ${coincidenciasDescargas} archivo(s) coincidente(s) en Descargas (resaltados abajo).`
+        : "No se detectaron coincidencias automáticas en Descargas; búscalos manualmente en tu equipo o actualiza Descargas.";
+    }
+    banner.classList.remove("is-hidden");
+  }
+
+  function irASubirInformesFaltantes({ dias, desdeIso, hastaIso, minimo }) {
+    cerrarModal("modal-faltantes-rango");
+    cerrarModal("modal-reprocesar-lote");
+    state.subirFaltantesCtx = {
+      dias: (dias || []).map((d) => ({ ...d })),
+      desdeIso: desdeIso || "",
+      hastaIso: hastaIso || "",
+      minimo: Number(minimo) >= 1 ? Number(minimo) : (Number(state.config.minimo_defecto) || 155),
+    };
+    if (Number(minimo) >= 1) {
+      document.getElementById("subir-horas").value = String(Math.floor(minimo / 60));
+      document.getElementById("subir-minutos").value = String(minimo % 60);
+      actualizarResumenMinimoSubir();
+    }
+    cambiarTab("subir");
+    renderSubirFaltantesBanner();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function ejecutarReprocesarLote(e) {
+    e.preventDefault();
+    return conGuardia(
+      "reprocesar-lote",
+      ejecutarReprocesarLoteInterno,
+      document.getElementById("btn-confirmar-reprocesar-lote")
+    );
+  }
+
+  async function ejecutarReprocesarLoteInterno() {
+    const modoRadio = document.querySelector('input[name="reproc-lote-modo"]:checked');
+    const modo = modoRadio ? modoRadio.value : "todos";
+    const minimo = leerMinimoDeInputs("reproc-lote-horas", "reproc-lote-minutos");
+    if (minimo < 1) {
+      showToast("El tiempo mínimo debe ser de al menos 1 minuto.", "error");
+      return;
+    }
+
+    const body = { modo, minimo };
+    if (modo === "rango") {
+      const desdeIso = document.getElementById("reproc-lote-desde").value;
+      const hastaIso = document.getElementById("reproc-lote-hasta").value;
+      if (desdeIso) body.desde = isoToDmy(desdeIso);
+      if (hastaIso) body.hasta = isoToDmy(hastaIso);
+
+      const rawsFiltrados = state.raws.filter((r) => {
+        if (desdeIso && r.fecha_iso < desdeIso) return false;
+        if (hastaIso && r.fecha_iso > hastaIso) return false;
+        return true;
+      });
+      const faltantes = calcularFaltantesEnRango(desdeIso, hastaIso);
+      if (faltantes.dias.length > 0) {
+        const decision = await pedirConfirmacionFaltantesRango({
+          faltantes: faltantes.dias,
+          disponiblesCount: rawsFiltrados.length,
+          minimo,
+          truncado: faltantes.truncado,
+        });
+        if (decision === "cancelar") {
+          return;
+        }
+        if (decision === "rechazar") {
+          irASubirInformesFaltantes({
+            dias: faltantes.dias,
+            desdeIso,
+            hastaIso,
+            minimo,
+          });
+          return;
+        }
+      }
+    }
+
+    try {
+      const res = await apiJson("/api/reprocesar/lote", {
+        method: "POST",
+        body,
+      });
+      cerrarModal("modal-reprocesar-lote");
+
+      const banner = document.getElementById("lista-banner-reprocesar");
+      if (banner) banner.classList.add("is-hidden");
+
+      const extraOmit = res.omitidos_sin_raw && res.omitidos_sin_raw.length
+        ? ` · ${res.omitidos_sin_raw.length} sin raw omitido(s)`
+        : "";
+      const extraPres = res.preservados_inactivos_total
+        ? ` · ${res.preservados_inactivos_total} registro(s) históricos de inactivos preservados`
+        : "";
+      showToast(
+        `Se reprocesaron ${res.procesados} de ${res.total_encontrados} día(s) con mínimo de ${fmtMinutos(minimo)}${extraOmit}${extraPres}.`,
+        res.errores_count ? "warning" : "success",
+        6000
+      );
+
+      await actualizarBadgeDias();
+      if (state.activeTab === "dia") {
+        await cargarDiasYReporte();
+      } else if (state.activeTab === "estudiante") {
+        await cargarEstudiantesSidebar();
+        if (state.estudianteSeleccionadoCorreo) {
+          await seleccionarEstudiante(state.estudianteSeleccionadoCorreo);
+        }
+      } else if (state.activeTab === "matriz") {
+        await cargarResumenYMatriz();
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Pestaña 3: Por estudiante
   // -------------------------------------------------------------------------
@@ -1895,6 +2396,9 @@
         const alertaBadge = est.alerta_faltas
           ? `<span class="badge badge-casi">Alerta</span>`
           : "";
+        const inactivoBadge = est.activo === false
+          ? `<span class="badge badge-neutral">Inactivo</span>`
+          : "";
         return `
           <button type="button" class="est-item-btn ${selected ? "is-selected" : ""}" data-correo="${escapeHtml(est.correo)}">
             <span class="est-item-name">${escapeHtml(est.apellidos)}, ${escapeHtml(est.nombres)}</span>
@@ -1904,6 +2408,7 @@
               <span class="badge badge-a">${escapeHtml(est.asistencias)} A</span>
               <span class="badge badge-f">${escapeHtml(est.faltas)} F</span>
               ${est.justificados ? `<span class="badge badge-j">${escapeHtml(est.justificados)} J</span>` : ""}
+              ${inactivoBadge}
               ${alertaBadge}
             </span>
           </button>
@@ -2098,11 +2603,18 @@
               <p class="muted mono-text">${escapeHtml(est.correo)}</p>
             </div>
           </div>
-          ${
-            alertaDetalle
-              ? `<span class="badge badge-casi">Alerta: ${faltas} faltas</span>`
-              : ""
-          }
+          <div class="badges-inline">
+            ${
+              est.activo === false
+                ? `<span class="badge badge-neutral">Inactivo</span>`
+                : ""
+            }
+            ${
+              alertaDetalle
+                ? `<span class="badge badge-casi">Alerta: ${faltas} faltas</span>`
+                : ""
+            }
+          </div>
         </div>
 
         <div class="kpi-grid">
@@ -2353,10 +2865,13 @@
                 const alerta = e.alerta_faltas
                   ? `<span class="badge badge-casi">Alerta</span>`
                   : "";
+                const inact = e.activo === false
+                  ? `<span class="badge badge-neutral">Inactivo</span>`
+                  : "";
                 return `
-                  <tr class="row-clickable btn-ir-estudiante" data-correo="${escapeHtml(e.correo)}" title="Clic para ver ficha del estudiante">
+                  <tr class="row-clickable btn-ir-estudiante ${e.activo === false ? "row-inactivo" : ""}" data-correo="${escapeHtml(e.correo)}" title="Clic para ver ficha del estudiante">
                     <td class="num muted">${pag.inicio + i + 1}</td>
-                    <td><strong>${escapeHtml(e.apellidos)}</strong></td>
+                    <td><strong>${escapeHtml(e.apellidos)}</strong> ${inact}</td>
                     <td>${escapeHtml(e.nombres)}</td>
                     <td class="mono-text">${escapeHtml(e.correo)}</td>
                     <td class="num">${escapeHtml(e.dias_totales)}</td>
@@ -2430,9 +2945,9 @@
             ${pag.items
               .map(
                 (fila) => `
-              <tr>
+              <tr class="${fila.activo === false ? "row-inactivo" : ""}">
                 <td class="sticky-col">
-                  <div><strong>${escapeHtml(fila.apellidos)}</strong>, ${escapeHtml(fila.nombres)}</div>
+                  <div><strong>${escapeHtml(fila.apellidos)}</strong>, ${escapeHtml(fila.nombres)} ${fila.activo === false ? `<span class="badge badge-neutral">Inactivo</span>` : ""}</div>
                   <div class="muted mono-text">${escapeHtml(fila.correo)}</div>
                 </td>
                 <td class="num">${escapeHtml(fila.asistencias)} / ${escapeHtml(fila.faltas)} / ${escapeHtml(fila.justificados)}</td>
@@ -2547,6 +3062,130 @@
     btnLimpiar.classList.remove("is-hidden");
   }
 
+  function renderTablaPreviewCombinar(lista, vacioTexto) {
+    if (!lista || !lista.length) {
+      return `<p class="muted" style="padding: 10px 12px; margin: 0;">${escapeHtml(vacioTexto)}</p>`;
+    }
+    return `
+      <table class="combinar-list-table">
+        <thead>
+          <tr>
+            <th>Apellidos</th>
+            <th>Nombres</th>
+            <th>Correo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lista
+            .map(
+              (p) => `
+            <tr>
+              <td><strong>${escapeHtml(p.apellidos)}</strong></td>
+              <td>${escapeHtml(p.nombres)}</td>
+              <td class="mono-text">${escapeHtml(p.correo)}</td>
+            </tr>
+          `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function pedirConfirmacionCombinar(preview, nombreArchivo) {
+    return new Promise((resolve) => {
+      const nuevos = preview.nuevos || [];
+      const desactivados = preview.desactivados || [];
+      const reactivados = preview.reactivados || [];
+      const mantenidos = Number(preview.mantenidos_count) || 0;
+
+      const notasOmit = [];
+      if (preview.omitidos_sin_correo) {
+        notasOmit.push(`${preview.omitidos_sin_correo} fila(s) sin correo en el archivo`);
+      }
+
+      const reactivadosHtml = reactivados.length
+        ? `
+          <div class="combinar-section">
+            <div class="combinar-section-header">
+              <h4>Estudiantes que se reactivarán</h4>
+              <span class="badge badge-j">${reactivados.length}</span>
+            </div>
+            <div class="combinar-list-scroll">
+              ${renderTablaPreviewCombinar(reactivados, "")}
+            </div>
+          </div>
+        `
+        : "";
+
+      const body = document.getElementById("combinar-preview-body");
+      body.innerHTML = `
+        <p style="margin: 0;">
+          Vista previa al combinar <strong>${escapeHtml(nombreArchivo)}</strong> con la lista base actual:
+        </p>
+
+        <div class="combinar-kpi-grid">
+          <div class="combinar-kpi-card">
+            <div class="kpi-label">Nuevos a agregar</div>
+            <div class="kpi-value">${nuevos.length}</div>
+          </div>
+          <div class="combinar-kpi-card">
+            <div class="kpi-label">Ya no están (Inactivo)</div>
+            <div class="kpi-value">${desactivados.length}</div>
+          </div>
+          <div class="combinar-kpi-card">
+            <div class="kpi-label">Se mantienen activos</div>
+            <div class="kpi-value">${mantenidos}</div>
+          </div>
+          <div class="combinar-kpi-card">
+            <div class="kpi-label">Activos resultantes</div>
+            <div class="kpi-value">${Number(preview.activos_resultante) || 0}</div>
+          </div>
+        </div>
+
+        <div class="combinar-section">
+          <div class="combinar-section-header">
+            <h4>Nuevos estudiantes que serán agregados</h4>
+            <span class="badge badge-a">${nuevos.length}</span>
+          </div>
+          <div class="combinar-list-scroll">
+            ${renderTablaPreviewCombinar(nuevos, "No hay estudiantes nuevos por agregar.")}
+          </div>
+        </div>
+
+        <div class="combinar-section">
+          <div class="combinar-section-header">
+            <h4>Estudiantes que ya no están en la nueva lista</h4>
+            <span class="badge badge-casi">${desactivados.length}</span>
+          </div>
+          <p class="muted" style="margin: 0; font-size: 12.5px;">
+            Permanecerán registrados en la lista como <code>Inactivo</code>, conservarán su historial anterior y ya no se llenarán sus asistencias en nuevos reportes.
+          </p>
+          <div class="combinar-list-scroll">
+            ${renderTablaPreviewCombinar(desactivados, "Todos los estudiantes activos actuales siguen en la nueva lista.")}
+          </div>
+        </div>
+
+        ${reactivadosHtml}
+
+        <p class="muted small-note" style="margin: 0;">
+          Se guardará un respaldo automático en <code>.backups/</code> antes de aplicar cambios.${notasOmit.length ? ` Omitidos: ${escapeHtml(notasOmit.join(", "))}.` : ""}
+        </p>
+      `;
+
+      const btnAceptar = document.getElementById("btn-confirmar-combinar-aceptar");
+      if (state.combinarResolve) state.combinarResolve(false);
+      const cb = (ok) => {
+        if (state.combinarResolve === cb) state.combinarResolve = null;
+        cerrarModal("modal-confirmar-combinar");
+        resolve(ok);
+      };
+      state.combinarResolve = cb;
+      abrirModal("modal-confirmar-combinar");
+      btnAceptar.focus();
+    });
+  }
+
   async function importarListaCsv() {
     const archivo = state.listaArchivoPendiente;
     if (!archivo) return;
@@ -2583,6 +3222,26 @@
           return;
         }
       }
+    } else if (modo === "combinar") {
+      let preview;
+      try {
+        preview = await apiJson("/api/lista/previsualizar", {
+          method: "POST",
+          body: {
+            contenido_b64: archivo.contenido_b64,
+            modo: "combinar",
+          },
+        });
+      } catch (err) {
+        showToast(err.message, "error");
+        btnImport.disabled = false;
+        return;
+      }
+      const ok = await pedirConfirmacionCombinar(preview, archivo.nombre);
+      if (!ok) {
+        btnImport.disabled = false;
+        return;
+      }
     }
 
     try {
@@ -2602,12 +3261,28 @@
       const extraSinCorreo = res.omitidos_sin_correo
         ? ` · ${res.omitidos_sin_correo} fila(s) omitida(s) por no tener correo`
         : "";
+      const extraDesact = res.desactivados
+        ? ` · ${res.desactivados} pasado(s) a Inactivo`
+        : "";
+      const extraReact = res.reactivados
+        ? ` · ${res.reactivados} reactivado(s)`
+        : "";
       const msg =
         modo === "combinar"
-          ? `Lista combinada: +${res.agregados} nuevo(s), ${res.total} total${extraDup}${extraSinCorreo}.`
+          ? `Lista combinada: +${res.agregados} nuevo(s)${extraDesact}${extraReact}, ${res.total} total (${res.activos ?? res.total} activos)${extraSinCorreo}.`
           : `Lista base importada: ${res.total} participante(s)${extraDup}${extraSinCorreo}.`;
-      showToast(msg, res.omitidos_sin_correo ? "warning" : "success");
-      await Promise.all([cargarConfig(), cargarListaBase()]);
+      showToast(msg, res.omitidos_sin_correo ? "warning" : "success", 6000);
+      await Promise.all([cargarConfig(), cargarListaBase(), actualizarBadgeDias()]);
+
+      const bannerReproc = document.getElementById("lista-banner-reprocesar");
+      if (bannerReproc) {
+        const mostrarBanner =
+          modo === "combinar" &&
+          (res.agregados > 0 || res.reactivados > 0) &&
+          Array.isArray(state.raws) &&
+          state.raws.length > 0;
+        bannerReproc.classList.toggle("is-hidden", !mostrarBanner);
+      }
     } catch (err) {
       showToast(err.message, "error");
       btnImport.disabled = false;
@@ -2632,19 +3307,29 @@
   function renderListaBase(listaExiste = true) {
     const cont = document.getElementById("lista-tabla-wrapper");
     const countEl = document.getElementById("lista-contador");
-    const lista = state.listaParticipantes;
-    countEl.textContent = `${lista.length} participante${lista.length === 1 ? "" : "s"}`;
+    const todos = state.listaParticipantes;
+    const activosTotal = todos.filter((p) => p.activo !== false).length;
+    const inactivosTotal = todos.length - activosTotal;
+    countEl.textContent = inactivosTotal > 0
+      ? `${todos.length} participantes (${activosTotal} activos · ${inactivosTotal} inactivos)`
+      : `${todos.length} participante${todos.length === 1 ? "" : "s"}`;
 
-    if (!lista.length) {
+    const filtrados = todos.filter((p) => {
+      if (state.listaFiltroEstado === "activos") return p.activo !== false;
+      if (state.listaFiltroEstado === "inactivos") return p.activo === false;
+      return true;
+    });
+
+    if (!filtrados.length) {
       cont.innerHTML = `<p class="empty-state">${
-        listaExiste
-          ? "No hay participantes para mostrar."
-          : "Aún no existe <code>lista.csv</code>. Sube un CSV arriba o agrega el primer estudiante."
+        !listaExiste
+          ? "Aún no existe <code>lista.csv</code>. Sube un CSV arriba o agrega el primer estudiante."
+          : "No hay participantes para mostrar con el filtro actual."
       }</p>`;
       return;
     }
 
-    const pag = paginarArray(lista, state.listaPagina, state.listaPorPagina);
+    const pag = paginarArray(filtrados, state.listaPagina, state.listaPorPagina);
     state.listaPagina = pag.pagina;
 
     cont.innerHTML = `
@@ -2656,19 +3341,25 @@
               <th>Apellidos</th>
               <th>Nombres</th>
               <th>Correo</th>
+              <th>Estado</th>
               <th>Acciones</th>
             </tr>
           </thead>
           <tbody>
             ${pag.items
               .map((p, i) => {
-                const realIdx = pag.inicio + i;
+                const realIdx = state.listaParticipantes.indexOf(p);
+                const esActivo = p.activo !== false;
+                const estadoBadge = esActivo
+                  ? `<span class="badge badge-a">Activo</span>`
+                  : `<span class="badge badge-neutral">Inactivo</span>`;
                 return `
-              <tr>
-                <td class="num muted">${realIdx + 1}</td>
+              <tr class="${esActivo ? "" : "row-inactivo"}">
+                <td class="num muted">${pag.inicio + i + 1}</td>
                 <td><strong>${escapeHtml(p.apellidos)}</strong></td>
                 <td>${escapeHtml(p.nombres)}</td>
                 <td class="mono-text">${escapeHtml(p.correo)}</td>
+                <td>${estadoBadge}</td>
                 <td>
                   <div class="cell-actions">
                     <button type="button" class="btn btn-secondary btn-xs btn-editar-participante" data-idx="${realIdx}">Editar</button>
@@ -2704,6 +3395,12 @@
     document.getElementById("part-apellidos").value = participante ? participante.apellidos : "";
     document.getElementById("part-nombres").value = participante ? participante.nombres : "";
     document.getElementById("part-correo").value = participante ? participante.correo : "";
+    const activoGroup = document.getElementById("part-activo-group");
+    const activoCheck = document.getElementById("part-activo");
+    if (activoGroup && activoCheck) {
+      activoGroup.classList.toggle("is-hidden", modo !== "editar");
+      activoCheck.checked = participante ? participante.activo !== false : true;
+    }
     abrirModal("modal-participante");
     document.getElementById("part-apellidos").focus();
   }
@@ -2724,6 +3421,8 @@
     if (btnGuardarPart) btnGuardarPart.disabled = true;
     try {
       if (ctx.modo === "editar") {
+        const activoCheck = document.getElementById("part-activo");
+        const activo = activoCheck ? Boolean(activoCheck.checked) : true;
         await apiJson("/api/lista", {
           method: "PUT",
           body: {
@@ -2731,6 +3430,7 @@
             apellidos,
             nombres,
             correo,
+            activo,
           },
         });
         showToast("Estudiante actualizado (respaldo creado en .backups/).", "success");
@@ -2888,6 +3588,10 @@
         const id = btn.dataset.closeModal;
         if (id === "modal-confirmar" && state.confirmCallback) {
           state.confirmCallback(false);
+        } else if (id === "modal-confirmar-combinar" && state.combinarResolve) {
+          state.combinarResolve(false);
+        } else if (id === "modal-faltantes-rango" && state.faltantesRangoResolve) {
+          state.faltantesRangoResolve("cancelar");
         } else {
           cerrarModal(id);
         }
@@ -2897,12 +3601,29 @@
     document.getElementById("btn-confirmar-aceptar").addEventListener("click", () => {
       if (state.confirmCallback) state.confirmCallback(true);
     });
+    document.getElementById("btn-confirmar-combinar-aceptar").addEventListener("click", () => {
+      if (state.combinarResolve) state.combinarResolve(true);
+    });
+    document.getElementById("btn-faltantes-aceptar").addEventListener("click", () => {
+      if (state.faltantesRangoResolve) state.faltantesRangoResolve("aceptar");
+    });
+    document.getElementById("btn-faltantes-rechazar").addEventListener("click", () => {
+      if (state.faltantesRangoResolve) state.faltantesRangoResolve("rechazar");
+    });
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (!document.getElementById("modal-confirmar").classList.contains("is-hidden")) {
           if (state.confirmCallback) state.confirmCallback(false);
           else cerrarModal("modal-confirmar");
+        } else if (!document.getElementById("modal-confirmar-combinar").classList.contains("is-hidden")) {
+          if (state.combinarResolve) state.combinarResolve(false);
+          else cerrarModal("modal-confirmar-combinar");
+        } else if (!document.getElementById("modal-faltantes-rango").classList.contains("is-hidden")) {
+          if (state.faltantesRangoResolve) state.faltantesRangoResolve("cancelar");
+          else cerrarModal("modal-faltantes-rango");
+        } else if (!document.getElementById("modal-reprocesar-lote").classList.contains("is-hidden")) {
+          cerrarModal("modal-reprocesar-lote");
         } else if (!document.getElementById("modal-justificar").classList.contains("is-hidden")) {
           cerrarModal("modal-justificar");
         } else if (!document.getElementById("modal-participante").classList.contains("is-hidden")) {
@@ -2935,6 +3656,27 @@
     });
 
     document.getElementById("btn-actualizar-descargas").addEventListener("click", cargarDescargas);
+
+    document.getElementById("btn-subir-faltantes-examinar").addEventListener("click", () => {
+      document.getElementById("input-archivos").click();
+    });
+    document.getElementById("btn-subir-faltantes-descargas").addEventListener("click", async () => {
+      await cargarDescargas();
+      desplazarAlInicioDe(document.getElementById("descargas-lista"));
+    });
+    document.getElementById("btn-subir-faltantes-reprocesar").addEventListener("click", () => {
+      const ctx = state.subirFaltantesCtx || {};
+      abrirModalReprocesarLote({
+        desdeIso: ctx.desdeIso || "",
+        hastaIso: ctx.hastaIso || "",
+        minimo: ctx.minimo || null,
+      });
+    });
+    document.getElementById("btn-cerrar-subir-faltantes").addEventListener("click", () => {
+      state.subirFaltantesCtx = null;
+      renderSubirFaltantesBanner();
+      renderDescargas();
+    });
 
     document.getElementById("descargas-lista").addEventListener("click", (e) => {
       const btn = e.target.closest(".btn-procesar-descarga");
@@ -3160,6 +3902,58 @@
     document.getElementById("dia-reprocesar-horas").addEventListener("input", actualizarResumenMinimoReprocesar);
     document.getElementById("dia-reprocesar-minutos").addEventListener("input", actualizarResumenMinimoReprocesar);
     document.getElementById("btn-dia-reprocesar").addEventListener("click", reprocesarDiaActual);
+
+    // Reprocesar por lote (modal y disparadores)
+    document.getElementById("btn-abrir-reprocesar-lote").addEventListener("click", () => {
+      abrirModalReprocesarLote();
+    });
+    document.getElementById("btn-matriz-reprocesar-lote").addEventListener("click", () => {
+      abrirModalReprocesarLote({
+        desdeIso: document.getElementById("matriz-desde").value,
+        hastaIso: document.getElementById("matriz-hasta").value,
+      });
+    });
+    document.getElementById("btn-lista-reprocesar-lote").addEventListener("click", () => {
+      abrirModalReprocesarLote();
+    });
+    document.getElementById("btn-banner-reprocesar-lote").addEventListener("click", () => {
+      abrirModalReprocesarLote();
+    });
+    document.getElementById("btn-cerrar-banner-reprocesar").addEventListener("click", () => {
+      document.getElementById("lista-banner-reprocesar").classList.add("is-hidden");
+    });
+    document.querySelectorAll('input[name="reproc-lote-modo"]').forEach((r) => {
+      r.addEventListener("change", actualizarResumenReprocesarLote);
+    });
+    document.getElementById("reproc-lote-desde").addEventListener("change", actualizarResumenReprocesarLote);
+    document.getElementById("reproc-lote-hasta").addEventListener("change", actualizarResumenReprocesarLote);
+    document.getElementById("reproc-lote-horas").addEventListener("input", actualizarResumenReprocesarLote);
+    document.getElementById("reproc-lote-minutos").addEventListener("input", actualizarResumenReprocesarLote);
+    document.querySelectorAll(".btn-reproc-lote-preset[data-minimo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mins = Number(btn.dataset.minimo);
+        if (Number.isFinite(mins) && mins >= 1) {
+          document.getElementById("reproc-lote-horas").value = String(Math.floor(mins / 60));
+          document.getElementById("reproc-lote-minutos").value = String(mins % 60);
+          actualizarResumenReprocesarLote();
+        }
+      });
+    });
+    document.getElementById("form-reprocesar-lote").addEventListener("submit", ejecutarReprocesarLote);
+    document.getElementById("reproc-lote-faltantes-box").addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-ir-subir-desde-lote");
+      if (!btn) return;
+      const desdeIso = document.getElementById("reproc-lote-desde").value;
+      const hastaIso = document.getElementById("reproc-lote-hasta").value;
+      const minimo = leerMinimoDeInputs("reproc-lote-horas", "reproc-lote-minutos");
+      const faltantes = calcularFaltantesEnRango(desdeIso, hastaIso);
+      irASubirInformesFaltantes({
+        dias: faltantes.dias,
+        desdeIso,
+        hastaIso,
+        minimo,
+      });
+    });
 
     document.getElementById("dia-contenido").addEventListener("click", (e) => {
       const pill = e.target.closest(".pill-btn[data-estado]");
@@ -3409,6 +4203,16 @@
         cargarListaBase();
       }, 180)
     );
+    document.getElementById("lista-filtro-estado").addEventListener("click", (e) => {
+      const btn = e.target.closest(".pill-btn[data-lista-estado]");
+      if (!btn) return;
+      state.listaFiltroEstado = btn.dataset.listaEstado;
+      state.listaPagina = 1;
+      document.querySelectorAll("#lista-filtro-estado .pill-btn").forEach((b) => {
+        b.classList.toggle("is-active", b === btn);
+      });
+      renderListaBase();
+    });
     document.getElementById("lista-por-pagina").addEventListener("change", (e) => {
       const val = Number(e.target.value);
       if ([0, 10, 25, 50, 100].includes(val)) {
@@ -3480,6 +4284,9 @@
     try {
       const data = await apiJson("/api/dias");
       const dias = data.dias || [];
+      state.dias = dias;
+      state.raws = data.raws || [];
+      actualizarBotonesReprocesarLote();
       const badgeDias = document.getElementById("tab-badge-dias");
       if (badgeDias) {
         badgeDias.textContent = String(dias.length);
