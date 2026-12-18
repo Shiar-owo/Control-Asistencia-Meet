@@ -1,0 +1,74 @@
+/* RESPONSIVE */
+@media (max-width: 1120px) {
+  .dia-live-summary {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 960px) {
+  .grid-two-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .estudiante-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .estudiante-sidebar {
+    position: static;
+  }
+}
+
+@media (max-width: 820px) {
+  .dia-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .dia-toolbar-card {
+    position: static;
+  }
+
+  .dia-toolbar-sep {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .main-container {
+    padding: 12px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .dia-toolbar-card {
+    padding: 0;
+  }
+
+  .dia-toolbar-top {
+    padding: 14px;
+  }
+
+  .dia-toolbar-actions-row {
+    padding: 10px 14px;
+  }
+
+  .topbar-inner {
+    padding: 10px 12px;
+  }
+
+  .tabs-inner {
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .reproc-rango-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
