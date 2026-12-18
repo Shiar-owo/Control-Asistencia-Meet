@@ -200,3 +200,33 @@ class TestAuditoriaConsultas(BaseWorkspaceTest):
         self.assertIn("posterior", str(cm.exception))
         self.assertEqual(asistencia.parse_fecha_str(datetime.datetime(2026, 12, 8, 15, 39)), datetime.date(2026, 12, 8))
         self.assertEqual(asistencia.parse_fecha_str(datetime.date(2026, 12, 8)), datetime.date(2026, 12, 8))
+
+    def test_historial_estudiante_resumen_y_cache_reportes(self):
+        asistencia.limpiar_cache_reportes()
+        self._ingestar("01-12-2026", [["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"]])
+        self._ingestar("02-12-2026", [])  # Carlos falta
+        self._ingestar("03-12-2026", [])  # Carlos falta
+
+        hist_carlos = asistencia.historial_estudiante("cramirez@ejemplo.test", base_dir=self.base_dir)
+        res_c = hist_carlos["resumen"]
+        self.assertEqual(res_c["dias_totales"], 3)
+        self.assertEqual(res_c["asistencias"], 0)
+        self.assertEqual(res_c["faltas"], 3)
+        self.assertEqual(res_c["racha_faltas_actual"], 3)
+        self.assertEqual(res_c["racha_faltas_max"], 3)
+        self.assertTrue(res_c["alerta_faltas"])
+
+        # Caché por mtime: mutar copia devuelta no corrompe lecturas posteriores
+        ruta_rep = asistencia.buscar_reporte_por_fecha("02-12-2026", base_dir=self.base_dir)
+        enc1, datos1, _, _ = asistencia._leer_reporte_con_meta(ruta_rep)
+        enc1.append("Mutada")
+        datos1[0][0] = "MUTADO"
+        enc2, datos2, _, _ = asistencia._leer_reporte_con_meta(ruta_rep)
+        self.assertNotIn("Mutada", enc2)
+        self.assertNotEqual(datos2[0][0], "MUTADO")
+
+        # Al actualizar el reporte, el cambio de mtime/tamaño invalida la caché automáticamente
+        asistencia.actualizar_registro("02-12-2026", "cramirez@ejemplo.test", "J", "Permiso", base_dir=self.base_dir)
+        hist_carlos_post = asistencia.historial_estudiante("cramirez@ejemplo.test", base_dir=self.base_dir)
+        self.assertEqual(hist_carlos_post["resumen"]["justificados"], 1)
+        self.assertEqual(hist_carlos_post["resumen"]["racha_faltas_actual"], 1)

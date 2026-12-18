@@ -158,32 +158,19 @@ export function renderEstudianteDetalle() {
 
   const est = data.estudiante;
   const hist = data.historial || [];
-  const total = hist.length;
-  const asistencias = hist.filter((h) => h.asistencia === "A").length;
-  const faltas = hist.filter((h) => h.asistencia === "F").length;
-  const justificados = hist.filter((h) => h.asistencia === "J").length;
-  const pct = total ? ((asistencias / total) * 100).toFixed(1) : "0.0";
-  const pctJust = total ? (((asistencias + justificados) / total) * 100).toFixed(1) : "0.0";
-  const promMin = total
-    ? hist.reduce((acc, h) => acc + (Number(h.minutos) || 0), 0) / total
-    : 0;
-
-  // Alerta del backend (racha>=2 o faltas>=3); si el estudiante no está en la lista lateral, se replica la regla.
-  const estLista = state.estudiantesLista.find(
-    (x) => normTexto(x.correo) === normTexto(est.correo)
+  const res = data.resumen || {};
+  const total = Number(res.dias_totales ?? hist.length);
+  const asistencias = Number(res.asistencias ?? hist.filter((h) => h.asistencia === "A").length);
+  const faltas = Number(res.faltas ?? hist.filter((h) => h.asistencia === "F").length);
+  const justificados = Number(res.justificados ?? hist.filter((h) => h.asistencia === "J").length);
+  const pct = Number(res.porcentaje ?? (total ? (asistencias / total) * 100 : 0)).toFixed(1);
+  const pctJust = Number(
+    res.porcentaje_con_justificados ?? (total ? ((asistencias + justificados) / total) * 100 : 0)
+  ).toFixed(1);
+  const promMin = Number(
+    res.promedio_minutos ?? (total ? hist.reduce((acc, h) => acc + (Number(h.minutos) || 0), 0) / total : 0)
   );
-  let alertaDetalle;
-  if (estLista && typeof estLista.alerta_faltas === "boolean") {
-    alertaDetalle = estLista.alerta_faltas;
-  } else {
-    // hist viene ordenado de más reciente a más antigua: la racha actual son las "F" consecutivas al inicio.
-    let rachaActual = 0;
-    for (const h of hist) {
-      if (h.asistencia === "F") rachaActual += 1;
-      else break;
-    }
-    alertaDetalle = rachaActual >= 2 || faltas >= 3;
-  }
+  const alertaDetalle = Boolean(res.alerta_faltas);
 
   const histFiltrado = state.estHistFiltro
     ? hist.filter((h) => h.asistencia === state.estHistFiltro)
