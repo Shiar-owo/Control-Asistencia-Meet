@@ -2,12 +2,13 @@
 
 import { apiJson } from "../api.js";
 import { state } from "../state.js";
-import { cargarReporteDia } from "../tabs/dia.js";
+import { cargarDiasYReporte } from "../tabs/dia.js";
 import { cargarEstudiantesSidebar, seleccionarEstudiante } from "../tabs/estudiante.js";
+import { cargarResumenYMatriz } from "../tabs/matriz.js";
 import { renderSubirResultados } from "../tabs/subir.js";
 import { abrirModal, cerrarModal } from "./modales.js";
 import { showToast } from "./toast.js";
-import { escapeHtml, fmtFechaConDia } from "../utils/formato.js";
+import { escapeHtml, fmtFechaConDia, normTexto } from "../utils/formato.js";
 
 export function abrirModalJustificar(dataset) {
   state.justificarCtx = {
@@ -111,6 +112,4 @@ export function registrarEventosJustificar() {
     });
   });
   document.getElementById("form-justificar").addEventListener("submit", guardarJustificacion);
-}
-
 }

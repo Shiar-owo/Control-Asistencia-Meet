@@ -4,10 +4,12 @@ import { abrirEnSistema, apiJson, conGuardia } from "../api.js";
 import { actualizarBotonesReprocesarLote as notificarBotonesReprocesar } from "../router.js";
 import { state } from "../state.js";
 import { pedirConfirmacion } from "../ui/modales.js";
+import { renderAuditFueraDeLista, renderTablaAsistenciaHtml } from "../ui/tabla-asistencia.js";
 import { copiarAlPortapapeles, showToast } from "../ui/toast.js";
 import {
   badgeEstadoHtml,
   debounce,
+  dmyToIso,
   escapeHtml,
   fmtFechaConDia,
   fmtMesClave,
@@ -673,4 +675,76 @@ export function registrarEventosDia() {
   document.getElementById("dia-reprocesar-minutos").addEventListener("input", actualizarResumenMinimoReprocesar);
   document.getElementById("btn-dia-reprocesar").addEventListener("click", reprocesarDiaActual);
 
+  document.getElementById("dia-contenido").addEventListener("click", (e) => {
+    const pill = e.target.closest(".pill-btn[data-estado]");
+    if (pill) {
+      state.diaEstadoFiltro = pill.dataset.estado;
+      state.diaPagina = 1;
+      cargarReporteDia();
+      return;
+    }
+    const pageBtn = e.target.closest(".page-btn[data-page-scope='dia-tabla']");
+    if (pageBtn && !pageBtn.disabled) {
+      const page = Number(pageBtn.dataset.page);
+      if (Number.isFinite(page) && page >= 1) {
+        state.diaPagina = page;
+        renderDiaTablaRegion();
+        desplazarAlInicioDe(document.getElementById("dia-tabla-region"), true);
+      }
+      return;
+    }
+    const auditPageBtn = e.target.closest(".page-btn[data-page-scope='dia-audit']");
+    if (auditPageBtn && !auditPageBtn.disabled) {
+      const page = Number(auditPageBtn.dataset.page);
+      if (Number.isFinite(page) && page >= 1) {
+        state.diaAuditPagina = page;
+        const auditRegion = document.getElementById("dia-audit-region");
+        const rep = state.diaReporteActual;
+        if (auditRegion && rep && rep.tiene_raw) {
+          auditRegion.innerHTML = renderAuditFueraDeLista(
+            rep.fuera_de_lista,
+            state.diaOcultarMonitores,
+            "switch-monitores-dia",
+            "dia-audit-fuera-lista",
+            { pagina: state.diaAuditPagina, porPagina: state.diaAuditPorPagina, scope: "dia-audit" }
+          );
+          const nuevoDetails = document.getElementById("dia-audit-fuera-lista");
+          if (nuevoDetails) nuevoDetails.open = true;
+          desplazarAlInicioDe(nuevoDetails, true);
+        }
+      }
+    }
+  });
+  document.getElementById("dia-contenido").addEventListener("change", (e) => {
+    if (e.target.id === "dia-por-pagina") {
+      const val = Number(e.target.value);
+      if ([0, 10, 25, 50, 100].includes(val)) {
+        state.diaPorPagina = val;
+        state.diaPagina = 1;
+        renderDiaTablaRegion();
+      }
+      return;
+    }
+    if (e.target.classList.contains("switch-monitores-dia")) {
+      state.diaOcultarMonitores = e.target.checked;
+      state.diaAuditPagina = 1;
+      const auditRegion = document.getElementById("dia-audit-region");
+      const rep = state.diaReporteActual;
+      if (auditRegion && rep && rep.tiene_raw) {
+        const prevDetails = document.getElementById("dia-audit-fuera-lista");
+        const estabaAbierto = Boolean(prevDetails && prevDetails.open);
+        auditRegion.innerHTML = renderAuditFueraDeLista(
+          rep.fuera_de_lista,
+          state.diaOcultarMonitores,
+          "switch-monitores-dia",
+          "dia-audit-fuera-lista",
+          { pagina: state.diaAuditPagina, porPagina: state.diaAuditPorPagina, scope: "dia-audit" }
+        );
+        const nuevoDetails = document.getElementById("dia-audit-fuera-lista");
+        if (nuevoDetails && estabaAbierto) {
+          nuevoDetails.open = true;
+        }
+      }
+    }
+  });
 }

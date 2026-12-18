@@ -6,10 +6,12 @@ import { state } from "../state.js";
 import { showToast } from "../ui/toast.js";
 import {
   debounce,
+  diaCortoDmy,
   escapeHtml,
   fmtFechaConDia,
   fmtMinutos,
   isoToDmy,
+  normTexto,
 } from "../utils/formato.js";
 import {
   desplazarAlInicioDe,
@@ -450,9 +452,7 @@ export function registrarEventosMatriz() {
     }
     const row = e.target.closest(".btn-ir-estudiante");
     if (row) {
-      const correo = row.dataset.correo;
-      cambiarTab("estudiante");
-      seleccionarEstudiante(correo);
+      irAEstudiante(row.dataset.correo);
     }
   });
 
