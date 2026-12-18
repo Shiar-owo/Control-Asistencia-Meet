@@ -336,9 +336,6 @@ export function renderEstudianteDetalle() {
 
 
 export function registrarEventosEstudiante() {
-  document.getElementById("btn-toggle-tema").addEventListener("click", () => {
-    aplicarTema(state.tema === "dark" ? "light" : "dark", true);
-  });
   document.getElementById("est-buscar").addEventListener(
     "input",
     debounce(() => {

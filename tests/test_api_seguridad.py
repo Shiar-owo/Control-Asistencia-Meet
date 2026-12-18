@@ -5,6 +5,8 @@ import http.client
 import io
 import json
 import os
+import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -36,6 +38,10 @@ class TestApiSeguridad(BaseApiTest):
             ("/js/tabs/estudiante.js", "application/javascript; charset=utf-8"),
             ("/js/tabs/matriz.js", "application/javascript; charset=utf-8"),
             ("/js/tabs/lista.js", "application/javascript; charset=utf-8"),
+            ("/js/ui/tabla-asistencia.js", "application/javascript; charset=utf-8"),
+            ("/js/ui/modales.js", "application/javascript; charset=utf-8"),
+            ("/js/ui/modal-justificar.js", "application/javascript; charset=utf-8"),
+            ("/js/ui/modal-reprocesar.js", "application/javascript; charset=utf-8"),
             ("/logo.svg", "image/svg+xml; charset=utf-8"),
             ("/favicon.png", "image/png"),
             ("/favicon.ico", "image/x-icon"),
@@ -46,6 +52,35 @@ class TestApiSeguridad(BaseApiTest):
                 self.assertEqual(status, 200)
                 self.assertEqual(headers.get("Content-Type"), content_type_esperado)
                 self.assertGreater(len(cuerpo), 0)
+
+        # Todos los <link rel="stylesheet"> y <script type="module"> de index.html deben servir 200 OK
+        _, _, html_bytes = self._request("GET", "/")
+        html_txt = html_bytes.decode("utf-8")
+        for ref in re.findall(r'(?:href|src)="(/[^"?]+)', html_txt):
+            with self.subTest(html_asset=ref):
+                status, _, cuerpo = self._request("GET", ref)
+                self.assertEqual(status, 200)
+                self.assertGreater(len(cuerpo), 0)
+
+    def test_sintaxis_esm_frontend(self):
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node no está disponible en PATH")
+        js_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        js_files = []
+        for root, _, files in os.walk(js_dir):
+            for fname in sorted(files):
+                if fname.endswith(".js"):
+                    js_files.append(os.path.join(root, fname))
+        self.assertGreater(len(js_files), 0)
+        for ruta in js_files:
+            with self.subTest(js=os.path.relpath(ruta, js_dir)):
+                proc = subprocess.run(
+                    [node_bin, "--experimental-default-type=module", "--check", ruta],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
     def test_estaticos_subcarpetas_y_rechazo_traversal(self):

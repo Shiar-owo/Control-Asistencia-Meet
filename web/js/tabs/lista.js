@@ -1,6 +1,7 @@
 /** Pestaña 5: Gestión CRUD e importación de lista.csv. */
 
 import { apiJson } from "../api.js";
+import { notificarBadgeDias } from "../router.js";
 import { state } from "../state.js";
 import { abrirModal, cerrarModal, pedirConfirmacion } from "../ui/modales.js";
 import { showToast } from "../ui/toast.js";
@@ -8,6 +9,7 @@ import {
   arrayBufferToBase64,
   debounce,
   escapeHtml,
+  fmtTamano,
   normTexto,
 } from "../utils/formato.js";
 import {
@@ -272,7 +274,11 @@ export async function importarListaCsv() {
         ? `Lista combinada: +${res.agregados} nuevo(s)${extraDesact}${extraReact}, ${res.total} total (${res.activos ?? res.total} activos)${extraSinCorreo}.`
         : `Lista base importada: ${res.total} participante(s)${extraDup}${extraSinCorreo}.`;
     showToast(msg, res.omitidos_sin_correo ? "warning" : "success", 6000);
-    await Promise.all([cargarConfig(), cargarListaBase(), actualizarBadgeDias()]);
+    await Promise.all([
+      _onListaActualizada ? _onListaActualizada() : null,
+      cargarListaBase(),
+      notificarBadgeDias(),
+    ]);
 
     const bannerReproc = document.getElementById("lista-banner-reprocesar");
     if (bannerReproc) {
@@ -443,7 +449,7 @@ export async function guardarParticipante(e) {
     }
     cerrarModal("modal-participante");
     await cargarListaBase();
-    cargarConfig();
+    if (_onListaActualizada) _onListaActualizada();
   } catch (err) {
     showToast(err.message, "error");
   } finally {
