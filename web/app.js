@@ -2033,21 +2033,25 @@
     }
 
     const justificados = state.diaReporteActual?.resumen?.justificados || 0;
-    if (justificados > 0) {
-      const ok = await pedirConfirmacion({
-        titulo: "Reprocesar día",
-        mensajeHtml: `<p>Este día tiene <strong>${justificados}</strong> registro(s) justificado(s) (<code>J</code>).</p><p>Reprocesar volverá a calcular todo desde el archivo <code>raw/</code> con un mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong>. ¿Deseas continuar?</p>`,
-        textoBoton: "Reprocesar",
-      });
-      if (!ok) return;
-    }
+    const avisoJustificados = justificados > 0
+      ? `<p>Este día tiene <strong>${justificados}</strong> registro(s) justificado(s) (<code>J</code>). <strong>No se modificarán las asistencias justificadas ni sus observaciones.</strong></p>`
+      : `<p class="muted">Las asistencias justificadas (<code>J</code>) y sus observaciones no se modifican al reprocesar.</p>`;
+    const ok = await pedirConfirmacion({
+      titulo: "Reprocesar día",
+      mensajeHtml: `<p>Se volverá a evaluar el día <strong>${escapeHtml(fmtFechaConDia(state.diaSeleccionado))}</strong> desde el archivo <code>raw/</code> con un mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong>.</p>${avisoJustificados}<p>¿Deseas continuar?</p>`,
+      textoBoton: "Reprocesar",
+    });
+    if (!ok) return;
 
     try {
-      await apiJson("/api/reprocesar", {
+      const res = await apiJson("/api/reprocesar", {
         method: "POST",
         body: { fecha: state.diaSeleccionado, minimo },
       });
-      showToast(`Día ${fmtFechaConDia(state.diaSeleccionado)} reprocesado con mínimo de ${fmtMinutos(minimo)}.`, "success");
+      const extraJust = res.preservados_justificados
+        ? ` · ${res.preservados_justificados} justificado(s) conservado(s)`
+        : "";
+      showToast(`Día ${fmtFechaConDia(state.diaSeleccionado)} reprocesado con mínimo de ${fmtMinutos(minimo)}${extraJust}.`, "success");
       await cargarDiasYReporte();
     } catch (err) {
       showToast(err.message, "error");
@@ -2185,7 +2189,7 @@
 
     const notas = [];
     if (totalJustificados > 0) {
-      notas.push(`Se recalcularán <strong>${totalJustificados}</strong> registro(s) actualmente justificado(s) (<code>J</code>) de participantes activos.`);
+      notas.push(`Se conservarán sin modificar <strong>${totalJustificados}</strong> registro(s) justificado(s) (<code>J</code>) y sus observaciones.`);
     }
     if (omitidosSinRaw.length > 0) {
       notas.push(`Se omitirán <strong>${omitidosSinRaw.length}</strong> reporte(s) sin archivo <code>raw/</code> asociado.`);
@@ -2251,7 +2255,7 @@
           </div>
         </div>
         <p style="margin: 0;">
-          Si eliges <strong>Aceptar y reprocesar disponibles</strong>, se reprocesarán únicamente los <strong>${disponiblesCount}</strong> día(s) que sí tienen informe en <code>raw/</code> (con mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong>).
+          Si eliges <strong>Aceptar y reprocesar disponibles</strong>, se reprocesarán únicamente los <strong>${disponiblesCount}</strong> día(s) que sí tienen informe en <code>raw/</code> (con mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong>). Los registros justificados (<code>J</code>) y sus observaciones no se modificarán.
         </p>
         <p class="muted" style="margin: 0; font-size: 12.5px;">
           Si eliges <strong>Rechazar y subir informes</strong>, irás al panel <strong>Subir informes</strong> para buscar y cargar los archivos de Meet de estos días antes de reprocesar.
@@ -2426,8 +2430,11 @@
       const extraPres = res.preservados_inactivos_total
         ? ` · ${res.preservados_inactivos_total} registro(s) históricos de inactivos preservados`
         : "";
+      const extraJust = res.preservados_justificados_total
+        ? ` · ${res.preservados_justificados_total} justificado(s) conservado(s)`
+        : "";
       showToast(
-        `Se reprocesaron ${res.procesados} de ${res.total_encontrados} día(s) con mínimo de ${fmtMinutos(minimo)}${extraOmit}${extraPres}.`,
+        `Se reprocesaron ${res.procesados} de ${res.total_encontrados} día(s) con mínimo de ${fmtMinutos(minimo)}${extraOmit}${extraPres}${extraJust}.`,
         res.errores_count ? "warning" : "success",
         6000
       );

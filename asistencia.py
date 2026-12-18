@@ -1273,6 +1273,86 @@ def _preservar_filas_inactivos_en_reproceso(
     return preservados
 
 
+def _preservar_justificados_en_reproceso(eval_res, ruta_rep_previo, raw_ruta, minimo):
+    """Preserva registros justificados (J) y sus observaciones al reprocesar un reporte previo."""
+    if not ruta_rep_previo:
+        return 0
+    try:
+        enc_prev, datos_prev, cols_prev, _ = _leer_reporte_con_meta(ruta_rep_previo)
+    except ValueError:
+        return 0
+    if not enc_prev or not datos_prev or cols_prev.get("cor") is None or cols_prev.get("asis") is None:
+        return 0
+
+    obs_p = cols_prev.get("obs")
+    justificados_prev = {}
+    for fila_prev in datos_prev:
+        cor_i = cols_prev["cor"]
+        asis_i = cols_prev["asis"]
+        if cor_i >= len(fila_prev) or asis_i >= len(fila_prev):
+            continue
+        c_norm = norm(fila_prev[cor_i])
+        if not c_norm:
+            continue
+        if fila_prev[asis_i].strip().upper() == "J":
+            obs_prev = fila_prev[obs_p].strip() if obs_p is not None and obs_p < len(fila_prev) else ""
+            justificados_prev[c_norm] = obs_prev
+
+    if not justificados_prev:
+        return 0
+
+    enc_salida = eval_res["encabezado_salida"]
+    cols_dest = _resolver_columnas(enc_salida, [
+        ("asis", ["asistencia"]),
+        ("obs", ["observacion", "observaciones"]),
+    ])
+    asis_d = cols_dest["asis"]
+    obs_d = cols_dest["obs"]
+    if asis_d is None:
+        return 0
+
+    preservados = 0
+    hubo_cambios = False
+    for fila_csv, reg in zip(eval_res["filas_csv"], eval_res["registros"]):
+        c_norm = norm(reg["correo"])
+        if c_norm not in justificados_prev:
+            continue
+        obs_prev = justificados_prev[c_norm]
+        preservados += 1
+        if (
+            reg["asistencia"] != "J"
+            or reg["observaciones"] != obs_prev
+            or reg.get("casi_llego", False)
+        ):
+            fila_csv[asis_d] = "J"
+            if obs_d is not None:
+                fila_csv[obs_d] = obs_prev
+            reg["asistencia"] = "J"
+            reg["observaciones"] = obs_prev
+            reg["casi_llego"] = False
+            hubo_cambios = True
+
+    if hubo_cambios:
+        registros = eval_res["registros"]
+        total, asistencias, faltas, justificados, porcentaje = _contar_estados(registros)
+        casi_cnt = sum(1 for r in registros if r["casi_llego"])
+        eval_res["resumen"] = {
+            "total": total,
+            "asistencias": asistencias,
+            "faltas": faltas,
+            "justificados": justificados,
+            "porcentaje": porcentaje,
+            "casi_llego": casi_cnt,
+            "minimo": minimo,
+            "minimo_fmt": fmt(minimo),
+        }
+        correos_todos = {norm(r["correo"]) for r in registros if norm(r["correo"])}
+        detallado = cargar_informe_detallado(raw_ruta)
+        eval_res["fuera_de_lista"] = _calcular_fuera_de_lista(detallado, correos_todos, registros)
+
+    return preservados
+
+
 def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=MARGEN_CASI_MINUTOS):
     """Re-evalúa el raw de una fecha y escribe reportes/DD-MM-YYYY.csv atómicamente."""
     fecha = parse_fecha_str(fecha_str)
@@ -1296,6 +1376,12 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
         minimo,
         margen_casi,
     )
+    preservados_justificados = _preservar_justificados_en_reproceso(
+        eval_res,
+        ruta_rep_previo,
+        raw_ruta,
+        minimo,
+    )
 
     archivo = nombre_archivo_fecha(fecha)
     reporte_ruta = os.path.join(base_dir, "reportes", archivo)
@@ -1312,6 +1398,7 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
         "minimo_considerado_fmt": formatear_minimo_considerado(minimo),
         "minimo_estimado": False,
         "preservados_inactivos": preservados_inactivos,
+        "preservados_justificados": preservados_justificados,
         "resumen": eval_res["resumen"],
         "registros": eval_res["registros"],
         "fuera_de_lista": eval_res["fuera_de_lista"],
@@ -1401,6 +1488,7 @@ def reprocesar_dias(
                 "dia_semana": res["dia_semana"],
                 "archivo": res["archivo"],
                 "preservados_inactivos": res["preservados_inactivos"],
+                "preservados_justificados": res["preservados_justificados"],
                 "resumen": res["resumen"],
             })
         except ValueError as exc:
@@ -1421,6 +1509,7 @@ def reprocesar_dias(
         "errores_count": len(errores),
         "omitidos_sin_raw": omitidos_sin_raw,
         "preservados_inactivos_total": sum(r["preservados_inactivos"] for r in resultados),
+        "preservados_justificados_total": sum(r["preservados_justificados"] for r in resultados),
         "resultados": resultados,
         "errores": errores,
     }

@@ -1373,10 +1373,15 @@ class TestCombinarInactivosYReprocesarLote(BaseWorkspaceTest):
         self.assertEqual(rep_d1["minimo_considerado"], 155)
         self.assertEqual(rep_d1["resumen"]["justificados"], 1)
 
-        # Reprocesar todos con mínimo 155 -> Día 2 vuelve a 0 asistencias
+        # Reprocesar todos con mínimo 155 -> Día 2 vuelve a 0 asistencias y Día 1 conserva el justificado
         res_todos = asistencia.reprocesar_dias(minimo=155, base_dir=self.base_dir)
         self.assertEqual(res_todos["procesados"], 3)
+        self.assertEqual(res_todos["preservados_justificados_total"], 1)
         self.assertEqual(asistencia.obtener_reporte("02-12-2026", base_dir=self.base_dir)["resumen"]["asistencias"], 0)
+        rep_d1_post = asistencia.obtener_reporte("01-12-2026", base_dir=self.base_dir)
+        por_c_d1_post = {r["correo"]: r for r in rep_d1_post["registros"]}
+        self.assertEqual(por_c_d1_post["lquispe@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_d1_post["lquispe@ejemplo.test"]["observaciones"], "Permiso")
 
         # Errores de validación
         with self.assertRaises(ValueError):
@@ -1385,6 +1390,74 @@ class TestCombinarInactivosYReprocesarLote(BaseWorkspaceTest):
             asistencia.reprocesar_dias(desde="10-12-2026", hasta="01-12-2026", base_dir=self.base_dir)
         with self.assertRaises(ValueError):
             asistencia.reprocesar_dias(desde="20-12-2026", hasta="25-12-2026", base_dir=self.base_dir)
+
+    def test_reprocesar_dia_y_lote_preserva_justificados_y_observaciones(self):
+        # Día 1: José 130 min, Lucía 150 min (casi llegó), Ana ausente, Carlos 160 min
+        self._ingestar("01-12-2026", [
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 10 min"],
+            ["Lucía", "Quispe", "lquispe@ejemplo.test", "2 h 30 min"],
+            ["Carlos", "Ramírez", "cramirez@ejemplo.test", "2 h 40 min"],
+        ])
+        # Día 2: José 130 min, Ana ausente
+        self._ingestar("02-12-2026", [
+            ["José", "Pérez", "jperez@ejemplo.test", "2 h 10 min"],
+        ])
+
+        # Justificar en Día 1:
+        # - Ana (ausente) con observación
+        # - José (130 min) con observación (no debe pasar a A al bajar mínimo a 120)
+        # - Lucía (150 min) con observación vacía "" (no debe pasar a A ni marcar casi_llego)
+        asistencia.actualizar_registro("01-12-2026", "atorres@ejemplo.test", "J", "Justificación médica", base_dir=self.base_dir)
+        asistencia.actualizar_registro("01-12-2026", "jperez@ejemplo.test", "J", "Permiso autorizado", base_dir=self.base_dir)
+        asistencia.actualizar_registro("01-12-2026", "lquispe@ejemplo.test", "J", "", base_dir=self.base_dir)
+
+        # Justificar en Día 2 a Ana
+        asistencia.actualizar_registro("02-12-2026", "atorres@ejemplo.test", "J", "Cita médica", base_dir=self.base_dir)
+
+        # Reprocesar Día 1 con mínimo 120: José/Lucía/Ana deben seguir en J con sus observaciones exactas
+        res_d1 = asistencia.reprocesar_dia("01-12-2026", minimo=120, base_dir=self.base_dir)
+        self.assertEqual(res_d1["preservados_justificados"], 3)
+        self.assertEqual(res_d1["resumen"]["justificados"], 3)
+        self.assertEqual(res_d1["resumen"]["asistencias"], 1)
+        self.assertEqual(res_d1["resumen"]["faltas"], 0)
+        self.assertEqual(res_d1["resumen"]["casi_llego"], 0)
+
+        por_c_d1 = {r["correo"]: r for r in res_d1["registros"]}
+        self.assertEqual(por_c_d1["atorres@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_d1["atorres@ejemplo.test"]["observaciones"], "Justificación médica")
+        self.assertEqual(por_c_d1["jperez@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_d1["jperez@ejemplo.test"]["observaciones"], "Permiso autorizado")
+        self.assertEqual(por_c_d1["lquispe@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_d1["lquispe@ejemplo.test"]["observaciones"], "")
+        self.assertFalse(por_c_d1["lquispe@ejemplo.test"]["casi_llego"])
+
+        # Verificar persistencia en disco
+        rep_d1 = asistencia.obtener_reporte("01-12-2026", base_dir=self.base_dir)
+        por_c_rep1 = {r["correo"]: r for r in rep_d1["registros"]}
+        self.assertEqual(por_c_rep1["jperez@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_rep1["jperez@ejemplo.test"]["observaciones"], "Permiso autorizado")
+        self.assertEqual(por_c_rep1["lquispe@ejemplo.test"]["observaciones"], "")
+
+        # Reprocesar por rango (solo Día 2) con mínimo 120: José (F no justificado) pasa a A, Ana conserva J y observación
+        res_rango = asistencia.reprocesar_dias(
+            minimo=120, desde="02-12-2026", hasta="02-12-2026", base_dir=self.base_dir
+        )
+        self.assertEqual(res_rango["procesados"], 1)
+        self.assertEqual(res_rango["preservados_justificados_total"], 1)
+        rep_d2 = asistencia.obtener_reporte("02-12-2026", base_dir=self.base_dir)
+        por_c_rep2 = {r["correo"]: r for r in rep_d2["registros"]}
+        self.assertEqual(por_c_rep2["jperez@ejemplo.test"]["asistencia"], "A")
+        self.assertEqual(por_c_rep2["atorres@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_rep2["atorres@ejemplo.test"]["observaciones"], "Cita médica")
+
+        # Reprocesar todos los días con mínimo 155: conserva los 4 justificados totales (3 en Día 1 + 1 en Día 2)
+        res_todos = asistencia.reprocesar_dias(minimo=155, base_dir=self.base_dir)
+        self.assertEqual(res_todos["procesados"], 2)
+        self.assertEqual(res_todos["preservados_justificados_total"], 4)
+        rep_d1_final = asistencia.obtener_reporte("01-12-2026", base_dir=self.base_dir)
+        por_c_final = {r["correo"]: r for r in rep_d1_final["registros"]}
+        self.assertEqual(por_c_final["atorres@ejemplo.test"]["observaciones"], "Justificación médica")
+        self.assertEqual(por_c_final["jperez@ejemplo.test"]["observaciones"], "Permiso autorizado")
 
 
 if __name__ == "__main__":
