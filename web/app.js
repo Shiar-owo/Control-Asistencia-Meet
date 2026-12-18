@@ -13,6 +13,8 @@
       lista_existe: true,
     },
     descargas: [],
+    descargasBusqueda: "",
+    descargasSoloPendientes: false,
     descargasPagina: 1,
     descargasPorPagina: 6,
     cola: [],
@@ -736,8 +738,41 @@
   function renderDescargas() {
     const cont = document.getElementById("descargas-lista");
     const pagEl = document.getElementById("descargas-paginacion");
-    if (!state.descargas.length) {
-      cont.innerHTML = `<p class="empty-state">No se detectaron informes recientes compatibles en Descargas.</p>`;
+    const contadorEl = document.getElementById("descargas-contador");
+    const totalDetectados = state.descargas.length;
+    const totalPendientes = state.descargas.filter((d) => !d.ya_procesado).length;
+    if (contadorEl) {
+      contadorEl.textContent = totalDetectados
+        ? `${totalDetectados} detectados · ${totalPendientes} pendiente${totalPendientes === 1 ? "" : "s"}`
+        : "0 detectados";
+    }
+    const pendCard = document.getElementById("descargas-pendientes-card");
+    const pendValor = document.getElementById("descargas-pendientes-valor");
+    const pendMeta = document.getElementById("descargas-pendientes-meta");
+    const pendSub = document.getElementById("descargas-pendientes-sub");
+    if (pendValor) pendValor.textContent = String(totalPendientes);
+    if (pendMeta) pendMeta.textContent = `de ${totalDetectados} detectado${totalDetectados === 1 ? "" : "s"}`;
+    if (pendSub) {
+      pendSub.textContent = totalDetectados > 0 && totalPendientes === 0
+        ? "Todos los informes detectados ya fueron procesados"
+        : "Informes de Meet sin procesar";
+    }
+    if (pendCard) {
+      pendCard.classList.toggle("has-pendientes", totalPendientes > 0);
+      pendCard.classList.toggle("is-active", Boolean(state.descargasSoloPendientes));
+      pendCard.setAttribute("aria-pressed", state.descargasSoloPendientes ? "true" : "false");
+    }
+    const btnTodosPend = document.getElementById("btn-procesar-todos-pendientes");
+    const lblTodosPend = document.getElementById("btn-procesar-pendientes-label");
+    if (btnTodosPend) btnTodosPend.disabled = totalPendientes === 0;
+    if (lblTodosPend) {
+      lblTodosPend.textContent = totalPendientes > 0
+        ? `Procesar todos los pendientes (${totalPendientes})`
+        : "Sin pendientes";
+    }
+
+    if (!totalDetectados) {
+      cont.innerHTML = `<p class="empty-state">No se detectaron informes compatibles en Descargas.</p>`;
       if (pagEl) {
         pagEl.innerHTML = "";
         pagEl.classList.add("is-hidden");
@@ -745,15 +780,34 @@
       return;
     }
 
-    const pag = paginarArray(state.descargas, state.descargasPagina, state.descargasPorPagina);
+    const tokens = normTexto(state.descargasBusqueda).split(/\s+/).filter(Boolean);
+    const filtrados = state.descargas.filter((item) => {
+      if (state.descargasSoloPendientes && item.ya_procesado) return false;
+      if (!tokens.length) return true;
+      const texto = normTexto(
+        `${item.nombre || ""} ${item.fecha_detectada || ""} ${item.dia_semana_detectado || ""}`
+      );
+      return tokens.every((tk) => texto.includes(tk));
+    });
+
+    if (!filtrados.length) {
+      cont.innerHTML = `<p class="empty-state">No hay informes en Descargas que coincidan con el filtro actual.</p>`;
+      if (pagEl) {
+        pagEl.innerHTML = "";
+        pagEl.classList.add("is-hidden");
+      }
+      return;
+    }
+
+    const pag = paginarArray(filtrados, state.descargasPagina, state.descargasPorPagina);
     state.descargasPagina = pag.pagina;
     const faltantesSet = new Set(
       ((state.subirFaltantesCtx && state.subirFaltantesCtx.dias) || []).map((d) => d.fecha)
     );
 
     cont.innerHTML = pag.items
-      .map((item, i) => {
-        const realIdx = pag.inicio + i;
+      .map((item) => {
+        const realIdx = state.descargas.indexOf(item);
         const esFaltanteMatch = Boolean(item.fecha_detectada && faltantesSet.has(item.fecha_detectada));
         const fechaBadge = item.fecha_detectada
           ? `<span class="badge badge-primary">${escapeHtml(fmtFechaConDia(item.fecha_detectada, item.dia_semana_detectado))}</span>`
@@ -866,6 +920,73 @@
       minimo,
       sobrescribir,
       desde_descargas: [item.nombre],
+      ...(Object.keys(fechasManuales).length ? { fechas_manuales: fechasManuales } : {}),
+    });
+  }
+
+  function procesarTodosPendientes() {
+    const btn = document.getElementById("btn-procesar-todos-pendientes");
+    return conGuardia("descargas", procesarTodosPendientesInterno, btn).finally(() => {
+      renderDescargas();
+    });
+  }
+
+  async function procesarTodosPendientesInterno() {
+    const minimo = actualizarResumenMinimoSubir();
+    if (!minimo) {
+      showToast("El tiempo mínimo debe ser de al menos 1 minuto.", "error");
+      return;
+    }
+
+    const pendientes = state.descargas.filter((d) => !d.ya_procesado);
+    if (!pendientes.length) {
+      showToast("No hay informes pendientes por procesar en Descargas.", "info");
+      return;
+    }
+
+    const fechasManuales = {};
+    const procesables = [];
+    const sinFecha = [];
+    pendientes.forEach((item) => {
+      if (item.fecha_detectada) {
+        procesables.push(item);
+        return;
+      }
+      const realIdx = state.descargas.indexOf(item);
+      const input = document.querySelector(`.descarga-fecha-input[data-idx="${realIdx}"]`);
+      if (input && input.value) {
+        fechasManuales[item.nombre] = isoToDmy(input.value);
+        procesables.push(item);
+      } else {
+        sinFecha.push(item);
+      }
+    });
+
+    if (!procesables.length) {
+      showToast(
+        "Los informes pendientes no tienen fecha detectada. Selecciona una fecha manual en cada uno antes de procesarlos.",
+        "warning",
+        5000
+      );
+      return;
+    }
+
+    const notaSinFecha = sinFecha.length
+      ? `<p class="muted">Se omitirán <strong>${sinFecha.length}</strong> archivo(s) sin fecha detectada ni manual asignada.</p>`
+      : "";
+    const ok = await pedirConfirmacion({
+      titulo: "Procesar todos los pendientes",
+      mensajeHtml:
+        `<p>Se procesarán <strong>${procesables.length}</strong> informe(s) pendiente(s) de Descargas usando un tiempo mínimo de <strong>${escapeHtml(fmtMinutos(minimo))}</strong> (${minimo} min).</p>` +
+        notaSinFecha,
+      textoBoton: `Procesar ${procesables.length} informe(s)`,
+    });
+    if (!ok) return;
+
+    await ejecutarProcesamiento({
+      minimo,
+      sobrescribir: false,
+      desde_descargas: procesables.map((i) => i.nombre),
       ...(Object.keys(fechasManuales).length ? { fechas_manuales: fechasManuales } : {}),
     });
   }
@@ -2224,6 +2345,13 @@
       document.getElementById("subir-minutos").value = String(minimo % 60);
       actualizarResumenMinimoSubir();
     }
+    state.descargasBusqueda = "";
+    state.descargasSoloPendientes = false;
+    state.descargasPagina = 1;
+    const descBuscar = document.getElementById("descargas-buscar");
+    const descPend = document.getElementById("descargas-solo-pendientes");
+    if (descBuscar) descBuscar.value = "";
+    if (descPend) descPend.checked = false;
     cambiarTab("subir");
     renderSubirFaltantesBanner();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3656,6 +3784,27 @@
     });
 
     document.getElementById("btn-actualizar-descargas").addEventListener("click", cargarDescargas);
+    document.getElementById("descargas-buscar").addEventListener(
+      "input",
+      debounce((e) => {
+        state.descargasBusqueda = e.target.value;
+        state.descargasPagina = 1;
+        renderDescargas();
+      }, 150)
+    );
+    document.getElementById("descargas-solo-pendientes").addEventListener("change", (e) => {
+      state.descargasSoloPendientes = e.target.checked;
+      state.descargasPagina = 1;
+      renderDescargas();
+    });
+    document.getElementById("descargas-pendientes-card").addEventListener("click", () => {
+      state.descargasSoloPendientes = !state.descargasSoloPendientes;
+      const chk = document.getElementById("descargas-solo-pendientes");
+      if (chk) chk.checked = state.descargasSoloPendientes;
+      state.descargasPagina = 1;
+      renderDescargas();
+    });
+    document.getElementById("btn-procesar-todos-pendientes").addEventListener("click", procesarTodosPendientes);
 
     document.getElementById("btn-subir-faltantes-examinar").addEventListener("click", () => {
       document.getElementById("input-archivos").click();

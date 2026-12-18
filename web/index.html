@@ -242,6 +242,32 @@
               <span>Actualizar</span>
             </button>
           </div>
+          <div class="descargas-pendientes-strip">
+            <button type="button" class="descargas-pendientes-box" id="descargas-pendientes-card" aria-pressed="false" title="Clic para filtrar solo los informes pendientes">
+              <div class="descargas-pendientes-info">
+                <span class="descargas-pendientes-label">Pendientes</span>
+                <span class="muted descargas-pendientes-sub" id="descargas-pendientes-sub">Informes de Meet sin procesar</span>
+              </div>
+              <div class="descargas-pendientes-nums">
+                <span class="descargas-pendientes-count" id="descargas-pendientes-valor">0</span>
+                <span class="descargas-pendientes-meta" id="descargas-pendientes-meta">de 0 detectados</span>
+              </div>
+            </button>
+            <button type="button" class="btn btn-primary btn-sm btn-icon" id="btn-procesar-todos-pendientes" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span id="btn-procesar-pendientes-label">Sin pendientes</span>
+            </button>
+          </div>
+          <div class="descargas-toolbar">
+            <input type="search" id="descargas-buscar" placeholder="Filtrar por nombre o fecha...">
+            <label class="toggle-chip">
+              <input type="checkbox" id="descargas-solo-pendientes">
+              <span>Solo pendientes</span>
+            </label>
+            <span class="badge badge-neutral" id="descargas-contador">0 detectados</span>
+          </div>
           <div id="descargas-lista" class="descargas-lista">
             <p class="empty-state">Cargando informes de Descargas...</p>
           </div>
