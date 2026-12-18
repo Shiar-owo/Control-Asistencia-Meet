@@ -864,7 +864,7 @@ class TestAppIntegracion(unittest.TestCase):
         self.assertFalse(app.ServidorAsistencia.allow_reuse_address and os.name == "nt")
 
     def test_descargas_y_procesar_xlsx_y_ods(self):
-        from test_asistencia import _crear_ods_bytes, _crear_xlsx_bytes
+        from tests.helpers import _crear_ods_bytes, _crear_xlsx_bytes
 
         enc_meet = ["Nombre", "Apellido", "Correo", "Duración"]
         xlsx_bytes = _crear_xlsx_bytes([
