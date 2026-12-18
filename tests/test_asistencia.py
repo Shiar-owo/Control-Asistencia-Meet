@@ -799,6 +799,45 @@ class TestAuditoriaNucleo(BaseWorkspaceTest):
             res = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl)
             self.assertEqual([a["nombre"] for a in res["archivos"]], ["meet 09-12-2026.csv"])
 
+    def test_escanear_descargas_sin_limite_cp1252_y_titulo_previo(self):
+        with tempfile.TemporaryDirectory() as dl:
+            # 18 archivos compatibles para verificar que no se trunca en 15 por defecto
+            for dia in range(1, 19):
+                _escribir_csv(
+                    os.path.join(dl, f"meet_{dia:02d}-12-2026.csv"),
+                    self.ENC_MEET,
+                    [["José", "Pérez", "jperez@ejemplo.test", "2 h 40 min"]],
+                )
+            # Archivo CSV en CP1252 (Latin-1) con tildes en encabezados
+            ruta_cp = os.path.join(dl, "meet_cp1252_19-12-2026.csv")
+            with open(ruta_cp, "wb") as f:
+                f.write("Nombre;Apellido;Correo electrónico;Duración\nJosé;Pérez;jperez@ejemplo.test;2 h 45 min\n".encode("cp1252"))
+            # Archivo CSV con fila de título previa sin delimitadores
+            ruta_titulo = os.path.join(dl, "meet_titulo_20-12-2026.csv")
+            with open(ruta_titulo, "w", encoding="utf-8-sig", newline="") as f:
+                f.write("Informe exportado de Google Meet\n")
+                f.write("Fecha: 20-12-2026\n")
+                f.write("Nombre,Apellido,Correo electrónico,Duración\n")
+                f.write("José,Pérez,jperez@ejemplo.test,2 h 50 min\n")
+
+            res = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl)
+            self.assertEqual(len(res["archivos"]), 20)
+            nombres = {a["nombre"] for a in res["archivos"]}
+            self.assertIn("meet_cp1252_19-12-2026.csv", nombres)
+            self.assertIn("meet_titulo_20-12-2026.csv", nombres)
+
+            # Límite explícito sigue funcionando
+            res_lim = asistencia.escanear_descargas(base_dir=self.base_dir, downloads_dir=dl, limite=5)
+            self.assertEqual(len(res_lim["archivos"]), 5)
+
+            # Ingesta real de los CSV en CP1252 y con título previo
+            with open(ruta_cp, "rb") as f:
+                ing_cp = asistencia.ingestar_informe("meet_cp1252_19-12-2026.csv", f.read(), base_dir=self.base_dir)
+            self.assertEqual(ing_cp["resumen"]["asistencias"], 1)
+            with open(ruta_titulo, "rb") as f:
+                ing_tit = asistencia.ingestar_informe("meet_titulo_20-12-2026.csv", f.read(), base_dir=self.base_dir)
+            self.assertEqual(ing_tit["resumen"]["asistencias"], 1)
+
     # 7
     def test_cli_minimo_invalido_y_metadato(self):
         _escribir_csv(os.path.join(self.base_dir, "raw", "01-12-2026.csv"), self.ENC_MEET,
