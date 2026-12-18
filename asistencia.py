@@ -137,6 +137,14 @@ def _detectar_dialecto(muestra):
     candidatos = (",", ";", "\t")
     muestra_lineas = lineas[:20]
     conteos_header = {d: _contar_delimitador_fuera_comillas(muestra_lineas[0], d) for d in candidatos}
+    lineas_con_delim = {
+        d: sum(1 for ln in muestra_lineas if _contar_delimitador_fuera_comillas(ln, d) > 0)
+        for d in candidatos
+    }
+    conteos_totales = {
+        d: sum(_contar_delimitador_fuera_comillas(ln, d) for ln in muestra_lineas)
+        for d in candidatos
+    }
 
     sniffed = None
     try:
@@ -145,13 +153,18 @@ def _detectar_dialecto(muestra):
         sniffed = None
 
     delim = sniffed.delimiter if sniffed is not None else None
-    if delim not in candidatos or (conteos_header.get(delim, 0) == 0 and max(conteos_header.values()) > 0):
-        conteos_totales = {
-            d: sum(_contar_delimitador_fuera_comillas(ln, d) for ln in muestra_lineas)
-            for d in candidatos
-        }
-        mejor = max(candidatos, key=lambda d: (conteos_header[d], conteos_totales[d]))
-        if conteos_header[mejor] > 0 or conteos_totales[mejor] > 0:
+    umbral_mayoria = max(1, (len(muestra_lineas) + 1) // 2)
+    sniffed_pobre = (
+        delim not in candidatos
+        or (conteos_header.get(delim, 0) == 0 and max(conteos_header.values()) > 0)
+        or (lineas_con_delim.get(delim, 0) < umbral_mayoria and max(lineas_con_delim.values()) > lineas_con_delim.get(delim, 0))
+    )
+    if sniffed_pobre:
+        mejor = max(
+            candidatos,
+            key=lambda d: (lineas_con_delim[d], conteos_totales[d], conteos_header[d]),
+        )
+        if lineas_con_delim[mejor] > 0 or conteos_totales[mejor] > 0:
             delim = mejor
         else:
             delim = ","
@@ -168,16 +181,35 @@ def _detectar_dialecto(muestra):
     return _DialectoCSV
 
 
+def _decodificar_texto_csv(data):
+    """Decodifica bytes de CSV soportando BOM UTF-16, UTF-8 (con o sin BOM), CP1252 y Latin-1."""
+    if not data:
+        return ""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
 def leer_csv(ruta):
-    """Lee un CSV en UTF-8 (con o sin BOM) autodetectando el delimitador."""
+    """Lee un CSV en UTF-8/CP1252/UTF-16 autodetectando el delimitador."""
     try:
-        with open(ruta, newline="", encoding="utf-8-sig") as f:
-            muestra = f.read(8192)
-            f.seek(0)
-            dialecto = _detectar_dialecto(muestra)
-            return list(csv.reader(f, dialecto))
-    except UnicodeDecodeError as exc:
-        raise ValueError(f"El archivo '{ruta}' no tiene codificación UTF-8 válida.") from exc
+        with open(ruta, "rb") as f:
+            raw = f.read()
+    except OSError as exc:
+        raise ValueError(f"No se pudo leer el archivo '{ruta}': {exc}") from exc
+    texto = _decodificar_texto_csv(raw)
+    if not texto.strip():
+        return []
+    dialecto = _detectar_dialecto(texto[:8192])
+    return list(csv.reader(io.StringIO(texto), dialecto))
 
 
 def extension_informe_soportada(nombre):
@@ -491,7 +523,7 @@ def _leer_ods_desde_zip(zf, max_filas=None):
     return filas
 
 
-def _indice_encabezado_meet(filas, max_busqueda=10):
+def _indice_encabezado_meet(filas, max_busqueda=20):
     """Retorna el índice de la primera fila (entre las primeras max_busqueda) con columnas correo y duración."""
     for idx, fila in enumerate(filas[:max_busqueda]):
         cols = _resolver_columnas(fila, [
@@ -2475,21 +2507,21 @@ def _es_informe_meet_compatible(ruta):
     try:
         ext = os.path.splitext((ruta or "").strip())[1].lower()
         if ext in (".xlsx", ".xlsm", ".ods"):
-            filas = leer_filas_archivo(ruta, max_filas=10)
+            filas = leer_filas_archivo(ruta, max_filas=20)
         else:
             filas = []
-            with open(ruta, newline="", encoding="utf-8-sig") as f:
-                muestra = f.read(8192)
-                if not muestra.strip():
-                    return False
-                f.seek(0)
-                dialecto = _detectar_dialecto(muestra)
-                lector = csv.reader(f, dialecto)
-                for fila in lector:
-                    if any(c.strip() for c in fila):
-                        filas.append(fila)
-                        if len(filas) >= 10:
-                            break
+            with open(ruta, "rb") as f:
+                raw_muestra = f.read(16384)
+            muestra = _decodificar_texto_csv(raw_muestra)
+            if not muestra.strip():
+                return False
+            dialecto = _detectar_dialecto(muestra)
+            lector = csv.reader(io.StringIO(muestra), dialecto)
+            for fila in lector:
+                if any(c.strip() for c in fila):
+                    filas.append(fila)
+                    if len(filas) >= 20:
+                        break
         if not filas:
             return False
         return _indice_encabezado_meet(filas) is not None
@@ -2500,8 +2532,8 @@ def _es_informe_meet_compatible(ruta):
 _es_csv_meet_compatible = _es_informe_meet_compatible
 
 
-def escanear_descargas(base_dir=".", downloads_dir=None, limite=15):
-    """Lista los informes recientes de Descargas (.csv, .xlsx, .xlsm, .ods) con formato Meet o nombre típico."""
+def escanear_descargas(base_dir=".", downloads_dir=None, limite=None):
+    """Lista los informes de Descargas (.csv, .xlsx, .xlsm, .ods) con formato Meet o nombre típico."""
     carpeta = downloads_dir or detectar_carpeta_descargas()
     if not carpeta or not os.path.isdir(carpeta):
         return {"carpeta": carpeta or "", "archivos": []}
@@ -2530,7 +2562,7 @@ def escanear_descargas(base_dir=".", downloads_dir=None, limite=15):
     for mtime, tamano, nombre, ruta in candidatos:
         fecha = fecha_de_nombre(nombre)
         compatible = _es_informe_meet_compatible(ruta)
-        tipico = norm(nombre).startswith("informe de asistencia")
+        tipico = norm(nombre).startswith(("informe de asistencia", "attendance report"))
         if not compatible and not tipico:
             continue
         ya_procesado = False
