@@ -141,7 +141,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 
 1. **Subir informes**
    - **Tiempo mínimo configurable**: selector de **Horas** y **Minutos** (por defecto `2 h 35 min` = `155` min), con botón para restaurar el valor predeterminado.
-   - **Escaneo automático de Descargas**: detecta los CSV recientes compatibles con Meet o con fecha en el nombre dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada (con lista paginada y tablas de resultados con paginación configurable).
+   - **Escaneo automático de Descargas**: detecta todos los informes compatibles con Meet (`.csv`, `.xlsx`, `.xlsm`, `.ods`) o con nombre típico dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada, con buscador, filtro **Solo pendientes**, lista paginada y tablas de resultados con paginación configurable.
    - **Subida manual y por lotes**: arrastra o selecciona uno o varios CSV a la vez, incluidos los nombres originales descargados desde Google Meet (por ejemplo, `"Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"`).
    - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
    - **Modo oscuro**: botón en la barra superior para alternar entre tema claro y oscuro con persistencia local.
