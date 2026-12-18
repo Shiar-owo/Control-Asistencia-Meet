@@ -154,7 +154,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
    - **Casos límite (*Casi llegó*)**: identifica y filtra a quienes quedaron cerca del mínimo configurado (por defecto dentro de los 10 minutos previos).
    - **Auditoría de correos fuera de `lista.csv`**: lista los correos presentes en el informe de Meet que no figuran en `lista.csv`, marcando posibles monitores y sugiriendo coincidencias por nombre/apellido entre los ausentes.
    - **Edición puntual y justificaciones**: permite cambiar el estado de cualquier estudiante a **`A`**, **`F`** o **`J`** (Justificado) y añadir observaciones (con botones rápidos como *Justificación médica*, *Problema de conexión* o *Permiso autorizado*).
-   - **Reprocesamiento desde `raw/`**: permite recalcular el reporte de un día cambiando el mínimo de horas/minutos sin volver a subir el archivo.
+   - **Reprocesamiento desde `raw/`**: permite recalcular el reporte de un día o **reprocesar en lote** todos los días con `raw/` cargado (o un rango de fechas) fijando el tiempo mínimo (por defecto `2 h 35 min`), con advertencia previa de que se sobrescribirán los reportes actuales. Si al reprocesar por rango faltan informes de Meet para ciertos días, muestra una advertencia listándolos (`Día, DD-MM-YYYY`) para aceptar reprocesar los disponibles o rechazar e ir guiado a **Subir informes**.
    - **Apertura directa y portapapeles**: abre el reporte o el archivo `raw` directamente en la hoja de cálculo predeterminada del sistema (Excel, LibreOffice Calc, etc., usando `xdg-open` en Linux, `open` en macOS, `os.startfile` en Windows) sin descargar copias duplicadas, y ofrece botones para copiar al portapapeles la **columna `A`/`F`** o la **lista de ausentes**.
 
 3. **Por estudiante**
@@ -168,7 +168,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 
 5. **Lista base**
    - Permite **importar un CSV** (arrastrar o seleccionar) para crear, **reemplazar** o **combinar** `lista.csv` deduplicando correos automáticamente.
-   - Permite buscar, paginar (`10`, `25`, `50`, `100` o `Todos`), agregar, editar y eliminar participantes de `lista.csv`.
+   - En el modo **Combinar (agregar nuevos)**, muestra primero un pop-up de confirmación con los estudiantes nuevos que serán agregados y los estudiantes que ya no están en la nueva lista. Quienes ya no aparecen permanecen registrados en `lista.csv` con estado **`Inactivo`** (conservando sus asistencias anteriores, pero sin llenar nuevas asistencias en reportes posteriores), y se ofrece acceso directo para **reprocesar reportes** y evaluar a los nuevos estudiantes en días previos.
+   - Permite buscar, filtrar por estado (`Todos`, `Activos`, `Inactivos`), paginar (`10`, `25`, `50`, `100` o `Todos`), agregar, editar (incluyendo estado `Activo`/`Inactivo`) y eliminar participantes de `lista.csv`.
    - Antes de aplicar cualquier importación o modificación sobre `lista.csv`, se crea automáticamente una copia de respaldo con marca de tiempo en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
 
 ## Uso por línea de comandos (CLI)
