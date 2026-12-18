@@ -87,7 +87,7 @@ Flags de `app.py`: `--host` (defecto `127.0.0.1`), `--puerto` (defecto `8000`), 
   - No aparece en el informe de Meet → `F`, permanencia `0 h 00 min`, observación `"No aparece en la lista de Meet"`.
   - Aparece con `minutos < minimo` → `F`, observación `"Estuvo <permanencia>, menos de <minimo>"`.
   - Aparece con `minutos >= minimo` → `A`, observación vacía `""`.
-  - Edición puntual desde la UI/API (`actualizar_registro()`): permite fijar `A`, `F` o `J` (justificado) y su observación asociada sobre un reporte ya generado.
+  - Edición puntual desde la UI/API (`actualizar_registro()`): permite fijar `A`, `F` o `J` (justificado) y su observación asociada sobre un reporte ya generado. Al reprocesar días previos (`reprocesar_dia()`, `reprocesar_dias()`), los registros justificados (`J`) y sus `Observaciones` se conservan sin modificar (reportando `preservados_justificados` y `preservados_justificados_total`).
   - Umbral por defecto: `MINUTOS_MINIMOS = 155` (`2 h 35 min`).
   - Casos límite ("casi llegó"): `MARGEN_CASI_MINUTOS = 10`; marca `F` con `(minimo - margen_casi) <= minutos < minimo` (excluyendo ausentes que no aparecen en Meet).
 - **Columnas `Nombre` y `Apellido` invertidas en `lista.csv`**: en los datos de entrada, la columna `Nombre` contiene los apellidos y `Apellido` contiene los nombres. El reporte de salida conserva exactamente las columnas de `lista.csv` en su orden original, agrega `Permanencia`, `Asistencia` y `Observaciones` al final, y ordena las filas por `(norm(Nombre), norm(Apellido))`.

@@ -1067,6 +1067,86 @@ class TestAppIntegracion(unittest.TestCase):
         )
         self.assertEqual(st_prev_bad, 400)
 
+    def test_reprocesar_dia_y_lote_preserva_justificados_via_api(self):
+        self._ingestar_dia_via_api(
+            "meet_08-12-2026.csv",
+            [
+                ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"],
+                ["Mateo", "Benítez Rojas", "mbenitez@ejemplo.test", "2 h 05 min"],  # 125 min
+            ],
+            minimo=155,
+        )
+        self._ingestar_dia_via_api(
+            "meet_09-12-2026.csv",
+            [
+                ["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"],
+            ],
+            minimo=155,
+        )
+
+        # Justificar a Mateo (125 min) en Día 1 y a Camila (ausente) en Día 2
+        st1, _, _ = self._request_json(
+            "PATCH",
+            "/api/reporte/registro",
+            {
+                "fecha": "08-12-2026",
+                "correo": "mbenitez@ejemplo.test",
+                "estado": "J",
+                "observacion": "Problema de conexión",
+            },
+        )
+        self.assertEqual(st1, 200)
+        st2, _, _ = self._request_json(
+            "PATCH",
+            "/api/reporte/registro",
+            {
+                "fecha": "09-12-2026",
+                "correo": "ccastillo@ejemplo.test",
+                "estado": "J",
+                "observacion": "Permiso autorizado",
+            },
+        )
+        self.assertEqual(st2, 200)
+
+        # Reprocesar Día 1 con mínimo 120: Mateo debe conservar J y su observación
+        st_rep, _, res_dia = self._request_json(
+            "POST",
+            "/api/reprocesar",
+            {"fecha": "08-12-2026", "minimo": 120},
+        )
+        self.assertEqual(st_rep, 200)
+        self.assertEqual(res_dia["preservados_justificados"], 1)
+        por_c_d1 = {r["correo"]: r for r in res_dia["registros"]}
+        self.assertEqual(por_c_d1["mbenitez@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c_d1["mbenitez@ejemplo.test"]["observaciones"], "Problema de conexión")
+
+        # Reprocesar por rango (Día 2)
+        st_rng, _, res_rng = self._request_json(
+            "POST",
+            "/api/reprocesar/lote",
+            {"modo": "rango", "desde": "09-12-2026", "hasta": "09-12-2026", "minimo": 120},
+        )
+        self.assertEqual(st_rng, 200)
+        self.assertEqual(res_rng["preservados_justificados_total"], 1)
+
+        # Reprocesar todos los días
+        st_all, _, res_all = self._request_json(
+            "POST",
+            "/api/reprocesar/lote",
+            {"modo": "todos", "minimo": 155},
+        )
+        self.assertEqual(st_all, 200)
+        self.assertEqual(res_all["preservados_justificados_total"], 2)
+
+        _, _, rep_d1 = self._request_json("GET", "/api/reporte?fecha=08-12-2026")
+        _, _, rep_d2 = self._request_json("GET", "/api/reporte?fecha=09-12-2026")
+        mateo_d1 = next(r for r in rep_d1["registros"] if r["correo"] == "mbenitez@ejemplo.test")
+        camila_d2 = next(r for r in rep_d2["registros"] if r["correo"] == "ccastillo@ejemplo.test")
+        self.assertEqual(mateo_d1["asistencia"], "J")
+        self.assertEqual(mateo_d1["observaciones"], "Problema de conexión")
+        self.assertEqual(camila_d2["asistencia"], "J")
+        self.assertEqual(camila_d2["observaciones"], "Permiso autorizado")
+
 
 if __name__ == "__main__":
     unittest.main()
