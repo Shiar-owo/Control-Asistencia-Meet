@@ -182,6 +182,17 @@ class TestAppIntegracion(unittest.TestCase):
         self.assertFalse(nombres[nombre_meet]["ya_procesado"])
         self.assertIsNone(nombres["reporte_sin_fecha.csv"]["fecha_detectada"])
 
+        # Verificar que /api/descargas no trunca en 15 cuando hay >15 informes compatibles
+        for dia in range(1, 19):
+            _escribir_csv(
+                os.path.join(self.downloads_dir, f"lote_{dia:02d}-11-2026.csv"),
+                self._enc_meet(),
+                [["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "2 h 40 min"]],
+            )
+        status, _, desc_mas = self._request_json("GET", "/api/descargas")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(desc_mas["archivos"]), 20)
+
     # 3. /api/procesar: base64, lote múltiple, NO_DATE + manual, conflicto/sobrescribir y desde_descargas
     def test_procesar_b64_lote_conflictos_y_descargas(self):
         nombre_meet = "Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"
