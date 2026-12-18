@@ -22,9 +22,10 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 
 ```text
 .
-├── asistencia.py          # Núcleo de lógica, parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y escaneo de Descargas
-├── script_asistencia.py   # CLI que delega en asistencia.py
-├── app.py                 # Servidor web local (127.0.0.1:8000) + API REST JSON + apertura directa con xdg-open/open/os.startfile
+├── asistencia/            # Paquete núcleo: constantes, texto_fechas, archivos, rutas, evaluacion, ingesta, reportes, participantes y descargas
+├── servidor/              # Paquete del servidor HTTP local: seguridad, sistema, estaticos, http_server y rutas/
+├── script_asistencia.py   # CLI que delega en asistencia/
+├── app.py                 # Entrypoint delgado del servidor web local (delega en servidor/)
 ├── iniciar.sh             # Lanzador rápido en Linux/macOS (ejecuta python3 app.py reenviando "$@"; sin cd, usa su carpeta como --base-dir por defecto)
 ├── iniciar.bat            # Lanzador por doble clic en Windows (pushd, prueba py -3/python/python3, reenvía argumentos; mantener CRLF)
 ├── scripts/               # Scripts de servicio en segundo plano (Linux systemd --user y Windows Startup)
@@ -32,17 +33,14 @@ El sistema ofrece dos interfaces sobre el mismo núcleo (`asistencia.py`):
 │   ├── desinstalar_servicio.sh
 │   ├── instalar_servicio_windows.ps1
 │   └── desinstalar_servicio_windows.ps1
-├── web/                   # Interfaz web estática sin dependencias
+├── web/                   # Interfaz web estática modular sin dependencias (css/ y ES Modules en js/)
 │   ├── index.html
-│   ├── styles.css
-│   ├── app.js
+│   ├── css/
+│   ├── js/
 │   ├── logo.svg
 │   ├── favicon.png
 │   └── favicon.ico
-├── tests/                 # Suite de pruebas automatizadas (unittest)
-│   ├── __init__.py
-│   ├── test_asistencia.py
-│   └── test_app.py
+├── tests/                 # Suite de pruebas automatizadas (unittest) por dominio y API
 ├── lista.csv              # Lista base REAL (raíz o raw/); ignorada por git (PII)
 ├── lista.ejemplo.csv      # Plantilla ficticia versionada; copiar como lista.csv
 ├── raw/                   # Informes de entrada de Google Meet (DD-MM-YYYY.csv)

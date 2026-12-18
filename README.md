@@ -30,9 +30,10 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 
 ```text
 .
-├── app.py                 # Servidor web local (127.0.0.1:8000), API REST JSON y apertura con el sistema
-├── asistencia.py          # Núcleo de lógica: parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y Descargas
-├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia.py
+├── app.py                 # Entrypoint del servidor web local (127.0.0.1:8000); delega en servidor/
+├── asistencia/            # Paquete núcleo: constantes, texto_fechas, archivos, rutas, evaluacion, ingesta, reportes, participantes y descargas
+├── servidor/              # Servidor HTTP local, seguridad, estáticos, apertura en SO y rutas API REST JSON
+├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia/
 ├── iniciar.sh             # Lanzador rápido en Linux/macOS (reenvía sus argumentos a app.py)
 ├── iniciar.bat            # Lanzador por doble clic en Windows (prueba py -3, python y python3; reenvía argumentos)
 ├── scripts/               # Scripts de servicio en segundo plano (Linux y Windows)
@@ -40,17 +41,14 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 │   ├── desinstalar_servicio.sh
 │   ├── instalar_servicio_windows.ps1
 │   └── desinstalar_servicio_windows.ps1
-├── web/                   # Interfaz web local sin dependencias externas
+├── web/                   # Interfaz web local modular (HTML, CSS en css/ y ES Modules en js/)
 │   ├── index.html
-│   ├── styles.css
-│   ├── app.js
+│   ├── css/
+│   ├── js/
 │   ├── logo.svg
 │   ├── favicon.png
 │   └── favicon.ico
-├── tests/                 # Suite de pruebas automatizadas (unittest)
-│   ├── __init__.py
-│   ├── test_asistencia.py
-│   └── test_app.py
+├── tests/                 # Suite de pruebas automatizadas (unittest) por módulo y endpoint
 ├── lista.csv              # Lista base REAL de participantes (en la raíz o en raw/); NO se versiona (ignorada por git)
 ├── lista.ejemplo.csv      # Plantilla con datos ficticios: cópiala como lista.csv
 ├── raw/                   # Informes de entrada de Google Meet en formato DD-MM-YYYY.csv

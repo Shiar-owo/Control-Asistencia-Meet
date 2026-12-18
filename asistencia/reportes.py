@@ -1,7 +1,9 @@
 """Consultas históricas sobre reportes, edición puntual, matriz y exportación consolidada."""
 
+from collections import OrderedDict
 import os
 import re
+import threading
 
 from .archivos import (
     _resolver_columnas,
@@ -35,6 +37,29 @@ from .texto_fechas import (
     parse_fecha_str,
 )
 
+_CACHE_REPORTES_MAX = 512
+_CACHE_REPORTES_LOCK = threading.RLock()
+_CACHE_REPORTES = OrderedDict()
+
+
+def limpiar_cache_reportes():
+    """Limpia la caché en memoria de lectura de reportes."""
+    with _CACHE_REPORTES_LOCK:
+        _CACHE_REPORTES.clear()
+
+
+def _clonar_lectura_reporte(valor):
+    enc, datos, cols, meta = valor
+    meta_copia = dict(meta)
+    meta_copia["prefijo_filas"] = [list(fila) for fila in meta.get("prefijo_filas", [])]
+    return (
+        list(enc),
+        [list(fila) for fila in datos],
+        dict(cols),
+        meta_copia,
+    )
+
+
 def _descubrir_reportes(base_dir="."):
     """Lista reportes válidos en reportes/ ordenados cronológicamente (prioriza DD-MM-YYYY.csv)."""
     por_fecha = _indexar_csv_por_fecha(os.path.join(base_dir, "reportes"))
@@ -57,9 +82,29 @@ def _parse_minimo_de_celda(texto):
 
 def _leer_reporte_con_meta(ruta):
     """Lee un CSV de reporte soportando metadato inicial de tiempo mínimo y reportes históricos."""
+    clave_cache = None
+    try:
+        st = os.stat(ruta)
+        clave_cache = (os.path.realpath(ruta), st.st_mtime_ns, st.st_size)
+    except OSError:
+        pass
+
+    if clave_cache is not None:
+        with _CACHE_REPORTES_LOCK:
+            cached = _CACHE_REPORTES.get(clave_cache)
+            if cached is not None:
+                _CACHE_REPORTES.move_to_end(clave_cache)
+                return _clonar_lectura_reporte(cached)
+
     filas = [f for f in leer_csv(ruta) if any(c.strip() for c in f)]
     if not filas:
-        return [], [], {}, {"prefijo_filas": [], "minimo_minutos": None}
+        res = ([], [], {}, {"prefijo_filas": [], "minimo_minutos": None})
+        if clave_cache is not None:
+            with _CACHE_REPORTES_LOCK:
+                _CACHE_REPORTES[clave_cache] = _clonar_lectura_reporte(res)
+                if len(_CACHE_REPORTES) > _CACHE_REPORTES_MAX:
+                    _CACHE_REPORTES.popitem(last=False)
+        return _clonar_lectura_reporte(res)
 
     prefijo_filas = []
     minimo_minutos = None
@@ -75,11 +120,22 @@ def _leer_reporte_con_meta(ruta):
         inicio_enc = 1
 
     if len(filas) <= inicio_enc:
-        return [], [], {}, {
-            "prefijo_filas": prefijo_filas,
-            "minimo_minutos": minimo_minutos,
-            "minimo_explicito": minimo_explicito,
-        }
+        res = (
+            [],
+            [],
+            {},
+            {
+                "prefijo_filas": prefijo_filas,
+                "minimo_minutos": minimo_minutos,
+                "minimo_explicito": minimo_explicito,
+            },
+        )
+        if clave_cache is not None:
+            with _CACHE_REPORTES_LOCK:
+                _CACHE_REPORTES[clave_cache] = _clonar_lectura_reporte(res)
+                if len(_CACHE_REPORTES) > _CACHE_REPORTES_MAX:
+                    _CACHE_REPORTES.popitem(last=False)
+        return _clonar_lectura_reporte(res)
 
     enc = filas[inicio_enc]
     ancho = len(enc)
@@ -110,11 +166,22 @@ def _leer_reporte_con_meta(ruta):
                     minimo_minutos = dur
                     break
 
-    return enc, datos, cols, {
-        "prefijo_filas": prefijo_filas,
-        "minimo_minutos": minimo_minutos,
-        "minimo_explicito": minimo_explicito,
-    }
+    res = (
+        enc,
+        datos,
+        cols,
+        {
+            "prefijo_filas": prefijo_filas,
+            "minimo_minutos": minimo_minutos,
+            "minimo_explicito": minimo_explicito,
+        },
+    )
+    if clave_cache is not None:
+        with _CACHE_REPORTES_LOCK:
+            _CACHE_REPORTES[clave_cache] = _clonar_lectura_reporte(res)
+            if len(_CACHE_REPORTES) > _CACHE_REPORTES_MAX:
+                _CACHE_REPORTES.popitem(last=False)
+    return _clonar_lectura_reporte(res)
 
 
 def _leer_reporte_csv(ruta):
@@ -480,12 +547,34 @@ def historial_estudiante(correo, desde=None, hasta=None, base_dir="."):
     if info is None:
         raise ValueError(f"No se encontró al estudiante '{correo}'.")
 
+    dias_totales = len(historial)
+    asistencias = sum(1 for h in historial if h["asistencia"] == "A")
+    faltas = sum(1 for h in historial if h["asistencia"] == "F")
+    justificados = sum(1 for h in historial if h["asistencia"] == "J")
+    porcentaje = round(asistencias / dias_totales * 100, 1) if dias_totales else 0.0
+    porcentaje_just = round((asistencias + justificados) / dias_totales * 100, 1) if dias_totales else 0.0
+    prom_min = round(sum(h["minutos"] for h in historial) / dias_totales, 2) if dias_totales else 0.0
+    racha_actual, racha_max = _calcular_rachas([h["asistencia"] for h in reversed(historial)])
+
     return {
         "estudiante": {
             "apellidos": info["apellidos"],
             "nombres": info["nombres"],
             "correo": info["correo"],
             "activo": info.get("activo", True),
+        },
+        "resumen": {
+            "dias_totales": dias_totales,
+            "asistencias": asistencias,
+            "faltas": faltas,
+            "justificados": justificados,
+            "porcentaje": porcentaje,
+            "porcentaje_con_justificados": porcentaje_just,
+            "promedio_minutos": prom_min,
+            "promedio_fmt": fmt(prom_min),
+            "racha_faltas_actual": racha_actual,
+            "racha_faltas_max": racha_max,
+            "alerta_faltas": racha_actual >= 2 or faltas >= 3,
         },
         "historial": historial,
     }

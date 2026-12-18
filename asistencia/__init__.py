@@ -62,6 +62,7 @@ from .reportes import (
     consultar_estudiantes,
     exportar_consolidado,
     historial_estudiante,
+    limpiar_cache_reportes,
     listar_dias,
     obtener_matriz,
     obtener_reporte,

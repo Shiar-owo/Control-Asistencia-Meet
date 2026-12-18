@@ -122,13 +122,17 @@ class TestApiReportes(BaseApiTest):
         self.assertEqual(len(est_filt["estudiantes"]), 1)
         self.assertEqual(est_filt["estudiantes"][0]["correo"], "ddominguez@ejemplo.test")
 
-        # GET /api/estudiante (ordenado de más reciente a más antigua)
+        # GET /api/estudiante (ordenado de más reciente a más antigua + resumen)
         correo_q = urllib.parse.quote("mbenitez@ejemplo.test")
         status, _, hist = self._request_json("GET", f"/api/estudiante?correo={correo_q}")
         self.assertEqual(status, 200)
         self.assertEqual(hist["estudiante"]["correo"], "mbenitez@ejemplo.test")
         self.assertEqual([h["fecha"] for h in hist["historial"]], ["09-12-2026", "08-12-2026"])
         self.assertEqual([h["asistencia"] for h in hist["historial"]], ["A", "F"])
+        self.assertEqual(hist["resumen"]["dias_totales"], 2)
+        self.assertEqual(hist["resumen"]["asistencias"], 1)
+        self.assertEqual(hist["resumen"]["faltas"], 1)
+        self.assertFalse(hist["resumen"]["alerta_faltas"])
 
         # Estudiante inexistente -> 404
         status, _, _ = self._request_json("GET", "/api/estudiante?correo=noexiste@ejemplo.test")
