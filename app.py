@@ -372,8 +372,10 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
         rutas_post = {
             "/api/procesar": self._post_procesar,
             "/api/reprocesar": self._post_reprocesar,
+            "/api/reprocesar/lote": self._post_reprocesar_lote,
             "/api/consolidado/abrir": self._post_consolidado_abrir,
             "/api/lista": self._post_lista,
+            "/api/lista/previsualizar": self._post_lista_previsualizar,
             "/api/lista/importar": self._post_lista_importar,
             "/api/abrir": self._post_abrir,
             "/api/apagar": self._post_apagar,
@@ -440,7 +442,8 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
 
     def _get_dias(self):
         dias = asistencia.listar_dias(base_dir=self.server.base_dir)
-        self._enviar_json(200, {"dias": dias})
+        raws = asistencia.listar_raws(base_dir=self.server.base_dir)
+        self._enviar_json(200, {"dias": dias, "raws": raws})
 
     def _get_reporte(self):
         params = self._query_params()
@@ -689,6 +692,39 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
             res = asistencia.reprocesar_dia(fecha, minimo=minimo, base_dir=self.server.base_dir)
         self._enviar_json(200, res)
 
+    def _post_reprocesar_lote(self):
+        datos = self._leer_json_body()
+        modo = datos.get("modo", "todos")
+        if not isinstance(modo, str) or modo.strip().lower() not in ("todos", "rango"):
+            raise _HttpError(400, "El campo 'modo' debe ser 'todos' o 'rango'.")
+        modo_norm = modo.strip().lower()
+        minimo = _parse_int(datos.get("minimo"), "minimo", minimo=1, default=asistencia.MINUTOS_MINIMOS)
+
+        desde = datos.get("desde")
+        hasta = datos.get("hasta")
+        if desde is not None and not isinstance(desde, str):
+            raise _HttpError(400, "El campo 'desde' debe ser una cadena o null.")
+        if hasta is not None and not isinstance(hasta, str):
+            raise _HttpError(400, "El campo 'hasta' debe ser una cadena o null.")
+        desde = (desde or "").strip() or None
+        hasta = (hasta or "").strip() or None
+
+        if modo_norm == "rango":
+            if desde is None and hasta is None:
+                raise _HttpError(400, "Debe especificar al menos 'desde' o 'hasta' para reprocesar por rango.")
+        else:
+            desde = None
+            hasta = None
+
+        with self.server.lock:
+            res = asistencia.reprocesar_dias(
+                minimo=minimo,
+                desde=desde,
+                hasta=hasta,
+                base_dir=self.server.base_dir,
+            )
+        self._enviar_json(200, res)
+
     def _patch_reporte_registro(self):
         datos = self._leer_json_body()
         fecha = datos.get("fecha")
@@ -770,6 +806,19 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
             raise
         self._enviar_json(201, {"ok": True, "participante": participante})
 
+    def _post_lista_previsualizar(self):
+        datos = self._leer_json_body()
+        contenido = _decodificar_base64(datos.get("contenido_b64"))
+        modo_raw = datos.get("modo", "combinar")
+        if not isinstance(modo_raw, str):
+            raise _HttpError(400, "El campo 'modo' debe ser una cadena.")
+        res = asistencia.previsualizar_importar_lista_csv(
+            contenido,
+            modo=modo_raw,
+            base_dir=self.server.base_dir,
+        )
+        self._enviar_json(200, res)
+
     def _post_lista_importar(self):
         datos = self._leer_json_body()
         contenido = _decodificar_base64(datos.get("contenido_b64"))
@@ -790,6 +839,9 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
         apellidos = self._campo_str_opcional(datos, "apellidos")
         nombres = self._campo_str_opcional(datos, "nombres")
         correo = self._campo_str_opcional(datos, "correo")
+        activo = datos.get("activo")
+        if activo is not None and not isinstance(activo, bool):
+            raise _HttpError(400, "El campo 'activo' debe ser booleano.")
         try:
             with self.server.lock:
                 participante = asistencia.editar_participante(
@@ -798,6 +850,7 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
                     nombres,
                     correo,
                     base_dir=self.server.base_dir,
+                    activo=activo,
                 )
         except ValueError as exc:
             msg = str(exc)
