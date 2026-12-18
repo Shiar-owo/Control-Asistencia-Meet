@@ -3,7 +3,7 @@
 import { abrirEnSistema, apiJson, conGuardia } from "../api.js";
 import { abrirReprocesarLote, irAPestana, notificarBadgeDias } from "../router.js";
 import { state } from "../state.js";
-import { abrirModal, cerrarModal, pedirConfirmacion } from "../ui/modales.js";
+import { cerrarModal, pedirConfirmacion } from "../ui/modales.js";
 import {
   capturarDetallesAbiertos,
   renderAuditFueraDeLista,

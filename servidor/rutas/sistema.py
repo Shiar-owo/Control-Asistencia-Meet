@@ -6,7 +6,7 @@ import threading
 import asistencia
 from .. import sistema
 from ..seguridad import _HttpError, _esta_dentro, _validar_sin_traversal_nombre
-from ..sistema import ErrorAbrirSistema, _carpeta_descargas_actual
+from ..sistema import _carpeta_descargas_actual
 
 
 def _get_config(self):

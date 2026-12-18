@@ -5,7 +5,6 @@ import os
 import asistencia
 from .. import sistema
 from ..seguridad import _HttpError, _esta_dentro, _parse_int
-from ..sistema import ErrorAbrirSistema
 
 
 def _get_dias(self):
