@@ -442,8 +442,8 @@ def consultar_estudiantes(
         por_correo = {}
         for reg in _extraer_registros_reporte(datos, cols):
             c_norm = norm(reg["correo"])
-            if c_norm:
-                por_correo[c_norm] = reg  # un registro por correo y día (como obtener_matriz)
+            if c_norm and c_norm not in por_correo:
+                por_correo[c_norm] = reg  # primera ocurrencia por correo y día
         for c_norm, reg in por_correo.items():
             if c_norm not in acum:
                 acum[c_norm] = {
@@ -615,11 +615,12 @@ def obtener_matriz(desde=None, hasta=None, q=None, base_dir="."):
                     "activo": True,
                     "celdas": {},
                 }
-            acum[c_norm]["celdas"][fecha_str] = {
-                "asistencia": reg["asistencia"],
-                "permanencia": reg["permanencia"],
-                "observaciones": reg["observaciones"],
-            }
+            if fecha_str not in acum[c_norm]["celdas"]:
+                acum[c_norm]["celdas"][fecha_str] = {
+                    "asistencia": reg["asistencia"],
+                    "permanencia": reg["permanencia"],
+                    "observaciones": reg["observaciones"],
+                }
 
     filas = []
     for info in acum.values():
@@ -655,12 +656,19 @@ def obtener_matriz(desde=None, hasta=None, q=None, base_dir="."):
     }
 
 
+def _sanitizar_celda_csv_export(valor):
+    """Neutraliza prefijos de fórmula (=, +, -, @, tab, CR) en exportaciones CSV externas."""
+    if isinstance(valor, str) and valor.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + valor
+    return valor
+
+
 def exportar_consolidado(desde=None, hasta=None, base_dir="."):
     """Exporta un consolidado CSV en reportes/consolidado_<desde>_a_<hasta>.csv y devuelve su ruta."""
     matriz = obtener_matriz(desde=desde, hasta=hasta, base_dir=base_dir)
     resumen_est = consultar_estudiantes(desde=desde, hasta=hasta, base_dir=base_dir)
-    rachas_por_correo = {
-        norm(e["correo"]): (e["racha_faltas_actual"], e["racha_faltas_max"])
+    stats_por_correo = {
+        norm(e["correo"]): e
         for e in resumen_est["estudiantes"]
     }
 
@@ -676,25 +684,34 @@ def exportar_consolidado(desde=None, hasta=None, base_dir="."):
         "Apellidos",
         "Nombres",
         "Correo",
+        "Estado",
         "Asistencias",
         "Faltas",
         "Justificados",
         "Porcentaje (%)",
+        "% c/ Justificados",
+        "Permanencia promedio",
         "Racha Faltas Actual",
         "Racha Faltas Max",
     ] + fechas
 
     filas_csv = []
     for fila in matriz["filas"]:
-        racha_act, racha_max = rachas_por_correo.get(norm(fila["correo"]), (0, 0))
+        est_stats = stats_por_correo.get(norm(fila["correo"])) or {}
+        racha_act = est_stats.get("racha_faltas_actual", 0)
+        racha_max = est_stats.get("racha_faltas_max", 0)
+        estado_txt = "Activo" if fila.get("activo", True) else "Inactivo"
         row = [
-            fila["apellidos"],
-            fila["nombres"],
-            fila["correo"],
+            _sanitizar_celda_csv_export(fila["apellidos"]),
+            _sanitizar_celda_csv_export(fila["nombres"]),
+            _sanitizar_celda_csv_export(fila["correo"]),
+            estado_txt,
             fila["asistencias"],
             fila["faltas"],
             fila["justificados"],
             fila["porcentaje"],
+            est_stats.get("porcentaje_con_justificados", fila["porcentaje"]),
+            est_stats.get("promedio_fmt", "0 h 00 min"),
             racha_act,
             racha_max,
         ]

@@ -37,7 +37,7 @@ import { aplicarTema, obtenerTemaInicial, registrarEventosTema } from "./ui/tema
 import { showToast } from "./ui/toast.js";
 import { fmtMinutos } from "./utils/formato.js";
 
-export function cambiarTab(tabName) {
+export function cambiarTab(tabName, opts = {}) {
   state.activeTab = tabName;
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     const active = btn.dataset.tab === tabName;
@@ -54,9 +54,11 @@ export function cambiarTab(tabName) {
     cargarDiasYReporte();
     requestAnimationFrame(actualizarStickyDia);
   } else if (tabName === "estudiante") {
+    const correoObj = opts.correoEstudiante || state.estudianteSeleccionadoCorreo;
     cargarEstudiantesSidebar().then(() => {
-      if (state.estudianteSeleccionadoCorreo && state.activeTab === "estudiante") {
-        seleccionarEstudiante(state.estudianteSeleccionadoCorreo);
+      const destino = opts.correoEstudiante || correoObj;
+      if (destino && state.activeTab === "estudiante") {
+        seleccionarEstudiante(destino);
       }
     });
   } else if (tabName === "matriz") {

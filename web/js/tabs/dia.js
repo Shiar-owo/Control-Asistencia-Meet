@@ -25,6 +25,7 @@ import {
 
 export let _stickyScrollRaf = null;
 export let _auditHighlightTimer = null;
+let _diaReqSeq = 0;
 
 export function sincronizarAlturaTopbar() {
   const topbar = document.querySelector(".topbar");
@@ -309,6 +310,7 @@ export function irAFueraDeListaDia() {
 export async function cargarReporteDia({ recargarTodos = false } = {}) {
   const cont = document.getElementById("dia-contenido");
   if (!state.diaSeleccionado) return;
+  const seq = ++_diaReqSeq;
 
   const params = new URLSearchParams({
     fecha: state.diaSeleccionado,
@@ -320,6 +322,7 @@ export async function cargarReporteDia({ recargarTodos = false } = {}) {
 
   try {
     const rep = await apiJson(`/api/reporte?${params.toString()}`);
+    if (seq !== _diaReqSeq) return;
     state.diaReporteActual = rep;
 
     if (!state.diaEstadoFiltro && !state.diaBusqueda.trim()) {
@@ -331,12 +334,14 @@ export async function cargarReporteDia({ recargarTodos = false } = {}) {
         minimo_ref: String(state.config.minimo_defecto ?? 155),
       });
       const fullRep = await apiJson(`/api/reporte?${fullParams.toString()}`);
+      if (seq !== _diaReqSeq) return;
       state.diaTodosRegistros = fullRep.registros || [];
     }
 
     actualizarControlesDia();
     renderDiaContenido();
   } catch (err) {
+    if (seq !== _diaReqSeq) return;
     state.diaTodosRegistros = [];
     state.diaReporteActual = null;
     actualizarControlesDia();
@@ -499,6 +504,7 @@ export function renderDiaContenido() {
 
 export async function actualizarSoloTablaDia() {
   if (!state.diaSeleccionado) return;
+  const seq = ++_diaReqSeq;
   const params = new URLSearchParams({
     fecha: state.diaSeleccionado,
     margen_casi: String(state.config.margen_casi_defecto ?? 10),
@@ -508,6 +514,7 @@ export async function actualizarSoloTablaDia() {
   if (state.diaBusqueda.trim()) params.set("q", state.diaBusqueda.trim());
   try {
     const rep = await apiJson(`/api/reporte?${params.toString()}`);
+    if (seq !== _diaReqSeq) return;
     state.diaReporteActual = rep;
     const contador = document.getElementById("dia-contador-filtrados");
     if (contador && rep.resumen) {
@@ -515,6 +522,7 @@ export async function actualizarSoloTablaDia() {
     }
     renderDiaTablaRegion();
   } catch (err) {
+    if (seq !== _diaReqSeq) return;
     showToast(err.message, "error");
   }
 }
@@ -678,7 +686,13 @@ export function registrarEventosDia() {
     if (pill) {
       state.diaEstadoFiltro = pill.dataset.estado;
       state.diaPagina = 1;
-      cargarReporteDia();
+      const group = pill.closest(".pill-group");
+      if (group) {
+        group.querySelectorAll(".pill-btn[data-estado]").forEach((btn) => {
+          btn.classList.toggle("is-active", btn === pill);
+        });
+      }
+      actualizarSoloTablaDia();
       return;
     }
     const pageBtn = e.target.closest(".page-btn[data-page-scope='dia-tabla']");

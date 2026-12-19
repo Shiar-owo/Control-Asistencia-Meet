@@ -378,18 +378,7 @@ def _formatear_tiempo_ods(iso_dur):
     return f"{h:02d}:{mi:02d}:{s:02d}"
 
 
-def _leer_ods_desde_zip(zf, max_filas=None):
-    if _buscar_entrada_zip(zf, "content.xml") is None:
-        raise ValueError("El archivo ODS no contiene content.xml.")
-    root = ET.fromstring(_leer_entrada_zip(zf, "content.xml"))
-    tabla = None
-    for elem in root.iter():
-        if _local_tag(elem.tag) == "table":
-            tabla = elem
-            break
-    if tabla is None:
-        raise ValueError("El archivo ODS no contiene hojas de cálculo.")
-
+def _leer_tabla_ods(tabla, max_filas=None):
     filas = []
     for row in tabla:
         if _local_tag(row.tag) != "table-row":
@@ -403,14 +392,14 @@ def _leer_ods_desde_zip(zf, max_filas=None):
             rep_s = _attr_local(cell, "number-columns-repeated")
             rep = int(rep_s) if rep_s and rep_s.isdigit() else 1
 
-            p_elems = [ch for ch in cell if _local_tag(ch.tag) == "p"]
-            if p_elems:
-                val = "\n".join("".join(p.itertext()) for p in p_elems)
+            vtype = _attr_local(cell, "value-type")
+            tval = _attr_local(cell, "time-value") if vtype == "time" else None
+            if vtype == "time" and tval:
+                val = _formatear_tiempo_ods(tval)
             else:
-                vtype = _attr_local(cell, "value-type")
-                if vtype == "time":
-                    tval = _attr_local(cell, "time-value")
-                    val = _formatear_tiempo_ods(tval) if tval else ""
+                p_elems = [ch for ch in cell if _local_tag(ch.tag) == "p"]
+                if p_elems:
+                    val = "\n".join("".join(p.itertext()) for p in p_elems)
                 else:
                     oval = _attr_local(cell, "value")
                     val = oval if oval is not None else ""
@@ -431,6 +420,26 @@ def _leer_ods_desde_zip(zf, max_filas=None):
                 if max_filas is not None and len(filas) >= max_filas:
                     return filas
     return filas
+
+
+def _leer_ods_desde_zip(zf, max_filas=None):
+    if _buscar_entrada_zip(zf, "content.xml") is None:
+        raise ValueError("El archivo ODS no contiene content.xml.")
+    root = ET.fromstring(_leer_entrada_zip(zf, "content.xml"))
+    tablas = [elem for elem in root.iter() if _local_tag(elem.tag) == "table"]
+    if not tablas:
+        raise ValueError("El archivo ODS no contiene hojas de cálculo.")
+
+    primera_no_vacia = None
+    for tabla in tablas:
+        filas = _leer_tabla_ods(tabla, max_filas=max_filas)
+        if not filas:
+            continue
+        if primera_no_vacia is None:
+            primera_no_vacia = filas
+        if _indice_encabezado_meet(filas) is not None:
+            return filas
+    return primera_no_vacia or []
 
 
 def _indice_encabezado_meet(filas, max_busqueda=20):

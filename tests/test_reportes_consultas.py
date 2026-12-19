@@ -230,3 +230,35 @@ class TestAuditoriaConsultas(BaseWorkspaceTest):
         hist_carlos_post = asistencia.historial_estudiante("cramirez@ejemplo.test", base_dir=self.base_dir)
         self.assertEqual(hist_carlos_post["resumen"]["justificados"], 1)
         self.assertEqual(hist_carlos_post["resumen"]["racha_faltas_actual"], 1)
+
+    def test_consolidado_columnas_completas_y_sanitizacion_formulas(self):
+        asistencia.agregar_participante("=CMD()", "Malicioso", "evil@ejemplo.test", base_dir=self.base_dir)
+        self._ingestar("01-12-2026", [["Malicioso", "=CMD()", "evil@ejemplo.test", "3 h"]])
+        ruta_cons = asistencia.exportar_consolidado(base_dir=self.base_dir)
+        filas = _leer_csv(ruta_cons)
+        enc = filas[0]
+        self.assertIn("Estado", enc)
+        self.assertIn("% c/ Justificados", enc)
+        self.assertIn("Permanencia promedio", enc)
+        idx_ape = enc.index("Apellidos")
+        idx_est = enc.index("Estado")
+        fila_evil = next(f for f in filas[1:] if "evil@ejemplo.test" in f[enc.index("Correo")])
+        self.assertEqual(fila_evil[idx_ape], "'=CMD()")
+        self.assertEqual(fila_evil[idx_est], "Activo")
+
+    def test_duplicados_en_reporte_toman_primera_ocurrencia_consistentemente(self):
+        rep = os.path.join(self.base_dir, "reportes")
+        enc = ["Nombre", "Apellido", "Correo", "Permanencia", "Asistencia", "Observaciones"]
+        _escribir_csv(os.path.join(rep, "01-12-2026.csv"), enc, [
+            ["Uno", "X", "u@ejemplo.test", "0 h 00 min", "F", "primera"],
+            ["Uno", "X", "U@ejemplo.test", "3 h 00 min", "A", "segunda"],
+        ])
+        est = [e for e in asistencia.consultar_estudiantes(base_dir=self.base_dir)["estudiantes"]
+               if asistencia.norm(e["correo"]) == "u@ejemplo.test"][0]
+        mat = [f for f in asistencia.obtener_matriz(base_dir=self.base_dir)["filas"]
+               if asistencia.norm(f["correo"]) == "u@ejemplo.test"][0]
+        hist = asistencia.historial_estudiante("u@ejemplo.test", base_dir=self.base_dir)["historial"][0]
+        self.assertEqual(est["faltas"], 1)
+        self.assertEqual(mat["faltas"], 1)
+        self.assertEqual(hist["asistencia"], "F")
+        self.assertEqual(hist["observaciones"], "primera")

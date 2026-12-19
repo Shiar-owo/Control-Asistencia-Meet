@@ -101,7 +101,7 @@ def _procesar_lote(self, datos, minimo, sobrescribir):
     lote = _preparar_lote_procesar(self, datos)
     resultados = []
 
-    for nombre, contenido_bytes, fecha_str in lote:
+    for idx, (nombre, contenido_bytes, fecha_str) in enumerate(lote):
         try:
             res = asistencia.ingestar_informe(
                 nombre,
@@ -114,6 +114,7 @@ def _procesar_lote(self, datos, minimo, sobrescribir):
         except ValueError as exc:
             if str(exc) == "NO_DATE":
                 resultados.append({
+                    "indice": idx,
                     "nombre": nombre,
                     "ok": False,
                     "error_codigo": "NO_DATE",
@@ -121,6 +122,7 @@ def _procesar_lote(self, datos, minimo, sobrescribir):
                 })
             else:
                 resultados.append({
+                    "indice": idx,
                     "nombre": nombre,
                     "ok": False,
                     "error": str(exc),
@@ -129,6 +131,7 @@ def _procesar_lote(self, datos, minimo, sobrescribir):
 
         if res.get("conflicto"):
             resultados.append({
+                "indice": idx,
                 "nombre": nombre,
                 "ok": False,
                 "conflicto": True,
@@ -137,9 +140,11 @@ def _procesar_lote(self, datos, minimo, sobrescribir):
                 "archivo": res["archivo"],
                 "raw_existe": res["raw_existe"],
                 "reporte_existe": res["reporte_existe"],
+                "justificados_existentes": res.get("justificados_existentes", 0),
             })
         else:
             resultados.append({
+                "indice": idx,
                 "nombre": nombre,
                 "ok": True,
                 "conflicto": False,
@@ -152,6 +157,8 @@ def _procesar_lote(self, datos, minimo, sobrescribir):
                 "resumen": res["resumen"],
                 "registros": res["registros"],
                 "fuera_de_lista": res["fuera_de_lista"],
+                "preservados_inactivos": res.get("preservados_inactivos", 0),
+                "preservados_justificados": res.get("preservados_justificados", 0),
             })
 
     self._enviar_json(200, {"resultados": resultados})

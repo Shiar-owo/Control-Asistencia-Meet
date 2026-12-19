@@ -17,6 +17,9 @@ import {
   renderPaginacionHtml,
 } from "../utils/paginacion.js";
 
+let _estSidebarSeq = 0;
+let _estDetalleSeq = 0;
+
 export function obtenerEstudiantesSidebarFiltrados() {
   if (!state.estSoloFaltas) return state.estudiantesLista;
   return state.estudiantesLista.filter((est) => Number(est.faltas) > 0);
@@ -34,6 +37,7 @@ export function ubicarPaginaEstudiante(correo) {
 }
 
 export async function cargarEstudiantesSidebar() {
+  const seq = ++_estSidebarSeq;
   const q = document.getElementById("est-buscar").value.trim();
   const params = new URLSearchParams();
   if (q) params.set("q", q);
@@ -41,12 +45,14 @@ export async function cargarEstudiantesSidebar() {
 
   try {
     const data = await apiJson(`/api/estudiantes?${params.toString()}`);
+    if (seq !== _estSidebarSeq) return;
     state.estudiantesLista = data.estudiantes || [];
     if (state.estudianteSeleccionadoCorreo) {
       ubicarPaginaEstudiante(state.estudianteSeleccionadoCorreo);
     }
     renderEstudiantesSidebar();
   } catch (err) {
+    if (seq !== _estSidebarSeq) return;
     cont.innerHTML = `<p class="empty-state">${escapeHtml(err.message)}</p>`;
     const pagEl = document.getElementById("est-lista-paginacion");
     if (pagEl) pagEl.classList.add("is-hidden");
@@ -130,6 +136,7 @@ export function renderEstudiantesSidebar() {
 }
 
 export async function seleccionarEstudiante(correo) {
+  const seq = ++_estDetalleSeq;
   const cambioEstudiante =
     normTexto(correo) !== normTexto(state.estudianteSeleccionadoCorreo);
   state.estudianteSeleccionadoCorreo = correo;
@@ -143,9 +150,11 @@ export async function seleccionarEstudiante(correo) {
   try {
     const params = new URLSearchParams({ correo });
     const data = await apiJson(`/api/estudiante?${params.toString()}`);
+    if (seq !== _estDetalleSeq) return;
     state.estudianteDetalle = data;
     renderEstudianteDetalle();
   } catch (err) {
+    if (seq !== _estDetalleSeq) return;
     cont.innerHTML = `<div class="card"><p class="empty-state">${escapeHtml(err.message)}</p></div>`;
   }
 }

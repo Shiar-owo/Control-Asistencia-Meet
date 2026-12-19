@@ -455,9 +455,17 @@ export async function ejecutarProcesamiento(payload, archivosOrigen = null) {
           return `<li><strong>${escapeHtml(fmtFechaConDia(c.fecha, c.dia_semana))}</strong> — ${escapeHtml(c.nombre)} ${detalle ? `(ya existe en ${escapeHtml(detalle)})` : ""}</li>`;
         })
         .join("");
+      const totalJustificados = conflictos.reduce(
+        (acc, c) => acc + (Number(c.justificados_existentes) || 0),
+        0
+      );
+      const avisoJust =
+        totalJustificados > 0
+          ? `<p>Se conservarán sin modificar <strong>${totalJustificados} registro(s) justificado(s) (<code>J</code>)</strong>, sus observaciones y los registros históricos de estudiantes inactivos.</p>`
+          : `<p class="muted">Los registros justificados (<code>J</code>), sus observaciones y los registros históricos de estudiantes inactivos se conservan sin modificar.</p>`;
       const confirmar = await pedirConfirmacion({
         titulo: "Reportes existentes detectados",
-        mensajeHtml: `<p>Los siguientes archivos corresponden a fechas que ya tienen datos guardados:</p><ul>${listaHtml}</ul><p>¿Deseas sobrescribirlos y reprocesarlos?</p>`,
+        mensajeHtml: `<p>Los siguientes archivos corresponden a fechas que ya tienen datos guardados:</p><ul>${listaHtml}</ul>${avisoJust}<p>¿Deseas sobrescribirlos y reprocesarlos?</p>`,
         textoBoton: "Sobrescribir",
       });
       if (confirmar) {
@@ -469,10 +477,21 @@ export async function ejecutarProcesamiento(payload, archivosOrigen = null) {
             desde_descargas: conflictos.map((c) => c.nombre),
           };
         } else {
-          const conflictNames = new Set(conflictos.map((c) => c.nombre));
-          const archivosRetry = (archivosOrigen || payload.archivos || []).filter((a) =>
-            conflictNames.has(a.nombre)
+          const origenArchivos = archivosOrigen || payload.archivos || [];
+          const conflictIndices = new Set(
+            conflictos.map((c) => c.indice).filter((idx) => Number.isInteger(idx))
           );
+          let archivosRetry;
+          if (conflictIndices.size > 0) {
+            archivosRetry = origenArchivos.filter((_, idx) => conflictIndices.has(idx));
+          } else {
+            const conflictKeys = new Set(
+              conflictos.map((c) => `${c.nombre}\0${c.fecha || ""}`)
+            );
+            archivosRetry = origenArchivos.filter((a) =>
+              conflictKeys.has(`${a.nombre}\0${a.fecha || ""}`)
+            );
+          }
           retryPayload = {
             minimo: payload.minimo,
             sobrescribir: true,
@@ -495,11 +514,17 @@ export async function ejecutarProcesamiento(payload, archivosOrigen = null) {
 
     const okCount = finales.filter((r) => r.ok).length;
     const errCount = finales.filter((r) => !r.ok && !r.conflicto).length;
+    const totalPresJust = finales.reduce(
+      (acc, r) => acc + (r.ok ? Number(r.preservados_justificados) || 0 : 0),
+      0
+    );
     if (okCount > 0) {
+      const extraJust =
+        totalPresJust > 0 ? ` · ${totalPresJust} justificado(s) conservado(s)` : "";
       showToast(
-        okCount === 1
-          ? "Informe procesado correctamente."
-          : `${okCount} informes procesados correctamente.`,
+        (okCount === 1
+          ? "Informe procesado correctamente"
+          : `${okCount} informes procesados correctamente`) + `${extraJust}.`,
         "success"
       );
       if (state.subirFaltantesCtx && Array.isArray(state.subirFaltantesCtx.dias)) {

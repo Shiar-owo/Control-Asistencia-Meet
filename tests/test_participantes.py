@@ -148,3 +148,28 @@ class TestAuditoriaParticipantes(BaseWorkspaceTest):
         luis = [f for f in filas[1:] if f[2] == "luis@ejemplo.test"][0]
         self.assertEqual(ana, ["Ana", "Soto", "ana@ejemplo.test", "G1", "Inactivo"])
         self.assertEqual(luis, ["Luis", "Vega", "luis@ejemplo.test", "G2", "Activo"])
+
+    def test_validacion_correo_busqueda_sin_estado_y_preview_reemplazar_inactivos(self):
+        # Correo malformado rechazado en agregar/editar
+        with self.assertRaises(ValueError):
+            asistencia.agregar_participante("Díaz", "Ana", "correo_sin_arroba", base_dir=self.base_dir)
+        with self.assertRaises(ValueError):
+            asistencia.editar_participante("jperez@ejemplo.test", "Pérez", "José", "sin-dominio@abc", base_dir=self.base_dir)
+
+        # Búsqueda q="ina" no debe coincidir por el estado "Inactivo"
+        asistencia.editar_participante("lquispe@ejemplo.test", "Quispe Mamani", "Lucía Sofía", "lquispe@ejemplo.test", base_dir=self.base_dir, activo=False)
+        self.assertEqual(asistencia.listar_participantes(q="ina", base_dir=self.base_dir), [])
+
+        # Preview en modo reemplazar respeta columna Estado y omite correos malformados
+        csv_rep = _bytes_csv(
+            ["Nombre", "Apellido", "Correo", "Estado"],
+            [
+                ["Uno", "Ana", "uno@ejemplo.test", "Activo"],
+                ["Dos", "Luis", "dos@ejemplo.test", "Inactivo"],
+                ["Malo", "Pepe", "no_es_correo", "Activo"],
+            ],
+        )
+        prev = asistencia.previsualizar_importar_lista_csv(csv_rep, modo="reemplazar", base_dir=self.base_dir)
+        self.assertEqual(prev["total_resultante"], 2)
+        self.assertEqual(prev["activos_resultante"], 1)
+        self.assertEqual(prev["omitidos_sin_correo"], 1)

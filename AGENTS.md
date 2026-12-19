@@ -63,15 +63,15 @@ Flags de `app.py`: `--host`, `--puerto`, `--no-browser`, `--base-dir` y `--downl
   - No aparece en Meet → `F`, `0 h 00 min`, `"No aparece en la lista de Meet"`.
   - `minutos < minimo` → `F`, `"Estuvo <permanencia>, menos de <minimo>"`. Casi llegó: `(minimo - margen_casi) <= round(minutos) < minimo`.
   - `minutos >= minimo` → `A`, `""`.
-  - `actualizar_registro()` permite fijar `A`, `F` o `J` y observación. Al reprocesar (`reprocesar_dia()`, `reprocesar_dias()`), los registros **`J` y sus `Observaciones` se conservan sin modificar** (reportando `preservados_justificados` y `preservados_justificados_total`).
+  - `actualizar_registro()` permite fijar `A`, `F` o `J` y observación. Al reprocesar (`reprocesar_dia()`, `reprocesar_dias()`) o sobrescribir al subir (`ingestar_informe(..., sobrescribir=True)`), los registros **`J` y sus `Observaciones` (así como los registros históricos de `Inactivo`) se conservan sin modificar** (reportando `preservados_justificados` y `preservados_justificados_total`).
 - **Columnas `Nombre`/`Apellido` invertidas en `lista.csv`**: `Nombre` contiene apellidos y `Apellido` contiene nombres. El reporte conserva las columnas originales en orden, añade `Permanencia`, `Asistencia`, `Observaciones` y ordena por `(norm(Nombre), norm(Apellido))`.
 - **Archivos, metadatos, historial y caché**:
   - Nuevos archivos en `raw/` y `reportes/` usan nombre canónico `DD-MM-YYYY.csv`; en lectura se soportan `DD-MM-YY.csv` históricos priorizando `DD-MM-YYYY.csv`. `_descubrir_reportes()` ignora `.` ocultos, `.~lock.*` y `consolidado_*.csv`.
   - Todo reporte nuevo incluye `Tiempo mínimo considerado:,<H h MM min (N min)>` en la fila 1 (`_leer_reporte_con_meta()` infiere el mínimo en históricos sin esa fila).
   - `_leer_reporte_con_meta()` usa caché acotado (512 entradas) con `threading.RLock` indexado por `(realpath, st_ino, st_mtime_ns, st_size)` devolviendo copias defensivas (`limpiar_cache_reportes()`).
   - `historial_estudiante()` / `GET /api/estudiante` devuelve `historial` ordenado de **más reciente a más antigua** junto con `resumen` (`dias_totales`, `asistencias`, `faltas`, `justificados`, porcentajes, promedio, rachas y `alerta_faltas`).
-- **Parsing y escritura atómica**: `utf-8-sig`, delimitador autodetectado (`,`, `;`, `\t`), columnas por palabras clave sin colisión de índices, soporte de `.csv`/`.xlsx`/`.xlsm`/`.ods` (`.xls` legado rechazado con mensaje claro), `parse_duracion()` flexible (`HH:MM:SS`, texto ES/EN, decimales, compacto) y escritura atómica vía archivo temporal + `os.replace()`.
-- **Alertas, consolidado y respaldos**: `alerta_faltas = racha_faltas_actual >= 2 or faltas >= 3`. `exportar_consolidado()` escribe `reportes/consolidado_<desde>_a_<hasta>.csv`. Toda edición/importación de `lista.csv` respalda antes en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
+- **Parsing y escritura atómica**: `utf-8-sig`, delimitador autodetectado (`,`, `;`, `\t`), columnas por palabras clave sin colisión de índices, soporte multi-hoja de `.csv`/`.xlsx`/`.xlsm`/`.ods` (`.xls` legado rechazado con mensaje claro), `parse_duracion()` flexible (`HH:MM:SS`, `HH:MM`, texto ES/EN, decimales, compacto) y escritura atómica vía archivo temporal + `os.replace()`.
+- **Alertas, consolidado y respaldos**: `alerta_faltas = racha_faltas_actual >= 2 or faltas >= 3`. `exportar_consolidado()` escribe `reportes/consolidado_<desde>_a_<hasta>.csv` (incluyendo `Estado`, `% c/ Justificados`, `Permanencia promedio` y sanitización de prefijos de fórmula). Toda edición/importación de `lista.csv` respalda antes en `.backups/lista_YYYYMMDD_HHMMSS.csv`.
 
 ## 6. Arquitectura del servidor web (`servidor/` y `web/`)
 
