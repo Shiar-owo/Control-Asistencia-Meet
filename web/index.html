@@ -20,7 +20,11 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/vistas.css">
+  <link rel="stylesheet" href="/css/modales.css">
+  <link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body>
   <header class="topbar">
@@ -557,7 +561,7 @@
               </svg>
               <span>Reprocesar días</span>
             </button>
-            <button type="button" class="btn btn-primary btn-sm btn-icon" id="btn-abrir-consolidado">
+            <button type="button" class="btn btn-primary btn-sm btn-icon" id="btn-abrir-consolidado" title="Exporta y abre el consolidado CSV de todos los estudiantes en el rango de fechas">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -883,6 +887,9 @@
             <label for="part-correo">Correo electrónico</label>
             <input type="email" id="part-correo" required placeholder="Ej. estudiante@ejemplo.edu.pe">
           </div>
+          <div class="banner banner-warning is-hidden" id="part-correo-aviso" role="alert">
+            Cambiar el correo no actualiza los reportes históricos ya generados; las asistencias anteriores seguirán asociadas al correo previo.
+          </div>
           <div class="field-group is-hidden" id="part-activo-group">
             <label class="switch-label">
               <input type="checkbox" id="part-activo" checked>
@@ -1036,6 +1043,6 @@
 
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/app.js"></script>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>

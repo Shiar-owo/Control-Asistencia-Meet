@@ -20,7 +20,7 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 | El correo no aparece en el informe de Meet | **F** | `No aparece en la lista de Meet` |
 | Aparece, pero con menos del mínimo (por defecto **2 h 35 min** / `155` min) | **F** | `Estuvo <permanencia>, menos de <minimo>` |
 | Aparece con el mínimo o más | **A** | *(vacía)* |
-| Modificado o justificado manualmente desde la interfaz web | **A**, **F** o **J** | Según la observación registrada |
+| Modificado o justificado manualmente desde la interfaz web | **A**, **F** o **J** | Según la observación registrada (los registros `J` y sus observaciones se conservan intactos al reprocesar) |
 
 - Si una persona entró y salió varias veces durante la reunión, se **suman** todas sus conexiones.
 - Solo se evalúan las personas presentes en `lista.csv`. Los correos del informe de Meet que no estén en la lista (monitores, invitados o estudiantes con otro correo) se muestran aparte en la sección de auditoría (*fuera de lista*), sin alterar la lista oficial.
@@ -30,9 +30,10 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 
 ```text
 .
-├── app.py                 # Servidor web local (127.0.0.1:8000), API REST JSON y apertura con el sistema
-├── asistencia.py          # Núcleo de lógica: parsing, evaluación, ingesta, auditoría, consultas, edición, respaldos y Descargas
-├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia.py
+├── app.py                 # Entrypoint del servidor web local (127.0.0.1:8000); delega en servidor/
+├── asistencia/            # Paquete núcleo: constantes, texto_fechas, archivos, rutas, evaluacion, ingesta, reportes, participantes y descargas
+├── servidor/              # Servidor HTTP local, seguridad, estáticos, apertura en SO y rutas API REST JSON
+├── script_asistencia.py   # Interfaz de línea de comandos (CLI) que delega en asistencia/
 ├── iniciar.sh             # Lanzador rápido en Linux/macOS (reenvía sus argumentos a app.py)
 ├── iniciar.bat            # Lanzador por doble clic en Windows (prueba py -3, python y python3; reenvía argumentos)
 ├── scripts/               # Scripts de servicio en segundo plano (Linux y Windows)
@@ -40,17 +41,14 @@ La comparación se hace **únicamente por correo electrónico** normalizado (sin
 │   ├── desinstalar_servicio.sh
 │   ├── instalar_servicio_windows.ps1
 │   └── desinstalar_servicio_windows.ps1
-├── web/                   # Interfaz web local sin dependencias externas
+├── web/                   # Interfaz web local modular (HTML, CSS en css/ y ES Modules en js/)
 │   ├── index.html
-│   ├── styles.css
-│   ├── app.js
+│   ├── css/
+│   ├── js/
 │   ├── logo.svg
 │   ├── favicon.png
 │   └── favicon.ico
-├── tests/                 # Suite de pruebas automatizadas (unittest)
-│   ├── __init__.py
-│   ├── test_asistencia.py
-│   └── test_app.py
+├── tests/                 # Suite de pruebas automatizadas (unittest) por módulo y endpoint
 ├── lista.csv              # Lista base REAL de participantes (en la raíz o en raw/); NO se versiona (ignorada por git)
 ├── lista.ejemplo.csv      # Plantilla con datos ficticios: cópiala como lista.csv
 ├── raw/                   # Informes de entrada de Google Meet en formato DD-MM-YYYY.csv
@@ -143,7 +141,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
    - **Tiempo mínimo configurable**: selector de **Horas** y **Minutos** (por defecto `2 h 35 min` = `155` min), con botón para restaurar el valor predeterminado.
    - **Escaneo automático de Descargas**: detecta todos los informes compatibles con Meet (`.csv`, `.xlsx`, `.xlsm`, `.ods`) o con nombre típico dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada, con buscador, filtro **Solo pendientes**, lista paginada y tablas de resultados con paginación configurable.
    - **Subida manual y por lotes**: arrastra o selecciona uno o varios CSV a la vez, incluidos los nombres originales descargados desde Google Meet (por ejemplo, `"Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"`).
-   - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
+   - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir y conserva sin modificar las asistencias justificadas (`J`), sus observaciones y los registros históricos de inactivos.
    - **Modo oscuro**: botón en la barra superior para alternar entre tema claro y oscuro con persistencia local.
 
 2. **Por día**
@@ -164,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 4. **Resumen y Matriz**
    - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.
    - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con paginación configurable (`10`, `25`, `50`, `100` o `Todos`), filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas o menor porcentaje).
-   - **Consolidado en hoja de cálculo**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema (Excel, LibreOffice Calc, etc.).
+   - **Consolidado en hoja de cálculo**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` (con `Estado`, `Asistencias`, `Faltas`, `Justificados`, `Porcentaje (%)`, `% c/ Justificados`, `Permanencia promedio`, rachas y columnas por fecha) y lo abre directamente en la aplicación predeterminada del sistema (Excel, LibreOffice Calc, etc.).
 
 5. **Lista base**
    - Permite **importar un CSV** (arrastrar o seleccionar) para crear, **reemplazar** o **combinar** `lista.csv` deduplicando correos automáticamente.

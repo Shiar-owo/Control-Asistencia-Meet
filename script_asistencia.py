@@ -58,8 +58,8 @@ def _minimo_positivo(valor):
 
 
 def _resolver_lista(nombre):
-    """Usa ruta_lista() (raíz o raw/) para 'lista.csv'; en otro caso busca en raw/."""
-    if os.path.basename(nombre).lower() == "lista.csv" and not os.path.isabs(nombre):
+    """Usa ruta_lista() (raíz o raw/) para 'lista.csv' sin ruta; en otro caso busca en raw/ o ruta dada."""
+    if (nombre or "").strip().lower() == "lista.csv":
         return ruta_lista()
     return ruta_entrada(nombre)
 
