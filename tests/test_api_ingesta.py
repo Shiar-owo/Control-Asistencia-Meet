@@ -366,6 +366,49 @@ class TestApiIngesta(BaseApiTest):
         self.assertEqual(camila_d2["asistencia"], "J")
         self.assertEqual(camila_d2["observaciones"], "Permiso autorizado")
 
+    def test_procesar_incluye_indice_y_preserva_justificados_al_sobrescribir(self):
+        enc_meet = ["Nombre", "Apellido", "Correo", "Duración"]
+        filas = [["Lucía", "Alarcón Mendoza", "lalarcon@ejemplo.test", "1 h 00 min"]]
+        self._ingestar_dia_via_api("meet_15-12-2026.csv", filas)
+        self._request_json(
+            "PATCH",
+            "/api/reporte/registro",
+            {"fecha": "15-12-2026", "correo": "lalarcon@ejemplo.test", "estado": "J", "observacion": "Permiso"},
+        )
+
+        # Conflicto con sobrescribir=False devuelve indice y justificados_existentes
+        st_c, _, res_c = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [{"nombre": "meet_15-12-2026.csv", "contenido_b64": _b64_csv(enc_meet, filas)}],
+                "sobrescribir": False,
+            },
+        )
+        self.assertEqual(st_c, 200)
+        rc = res_c["resultados"][0]
+        self.assertTrue(rc["conflicto"])
+        self.assertEqual(rc["indice"], 0)
+        self.assertEqual(rc["justificados_existentes"], 1)
+
+        # Sobrescribir conserva J y observación
+        st_s, _, res_s = self._request_json(
+            "POST",
+            "/api/procesar",
+            {
+                "archivos": [{"nombre": "meet_15-12-2026.csv", "contenido_b64": _b64_csv(enc_meet, filas)}],
+                "sobrescribir": True,
+            },
+        )
+        self.assertEqual(st_s, 200)
+        rs = res_s["resultados"][0]
+        self.assertTrue(rs["ok"])
+        self.assertEqual(rs["indice"], 0)
+        self.assertEqual(rs["preservados_justificados"], 1)
+        lucia = next(r for r in rs["registros"] if r["correo"] == "lalarcon@ejemplo.test")
+        self.assertEqual(lucia["asistencia"], "J")
+        self.assertEqual(lucia["observaciones"], "Permiso")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,8 +18,11 @@ export function irAPestana(tabName) {
 }
 
 export function irAEstudiante(correo) {
-  if (handlers.cambiarTab) handlers.cambiarTab("estudiante");
-  if (handlers.seleccionarEstudiante) handlers.seleccionarEstudiante(correo);
+  if (handlers.cambiarTab) {
+    handlers.cambiarTab("estudiante", { correoEstudiante: correo });
+  } else if (handlers.seleccionarEstudiante) {
+    handlers.seleccionarEstudiante(correo);
+  }
 }
 
 export function abrirReprocesarLote(opts = {}) {

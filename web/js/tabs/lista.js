@@ -10,6 +10,7 @@ import {
   debounce,
   escapeHtml,
   fmtTamano,
+  normTexto,
 } from "../utils/formato.js";
 import {
   desplazarAlInicioDe,
@@ -389,6 +390,20 @@ export function renderListaBase(listaExiste = true) {
   `;
 }
 
+export function actualizarAvisoCambioCorreo() {
+  const aviso = document.getElementById("part-correo-aviso");
+  const correoEl = document.getElementById("part-correo");
+  if (!aviso || !correoEl) return;
+  const ctx = state.participanteCtx;
+  const mostrar = Boolean(
+    ctx &&
+    ctx.modo === "editar" &&
+    normTexto(correoEl.value) &&
+    normTexto(correoEl.value) !== normTexto(ctx.correoOriginal)
+  );
+  aviso.classList.toggle("is-hidden", !mostrar);
+}
+
 export function abrirModalParticipante(modo, participante = null) {
   state.participanteCtx = {
     modo,
@@ -405,6 +420,7 @@ export function abrirModalParticipante(modo, participante = null) {
     activoGroup.classList.toggle("is-hidden", modo !== "editar");
     activoCheck.checked = participante ? participante.activo !== false : true;
   }
+  actualizarAvisoCambioCorreo();
   abrirModal("modal-participante");
   document.getElementById("part-apellidos").focus();
 }
@@ -475,6 +491,12 @@ export async function eliminarParticipante(idx) {
     });
     showToast("Estudiante eliminado de lista.csv.", "success");
     await cargarListaBase();
+    if (_onListaActualizada) await _onListaActualizada();
+    await notificarBadgeDias();
+    if (Array.isArray(state.raws) && state.raws.length > 0) {
+      const banner = document.getElementById("lista-banner-reprocesar");
+      if (banner) banner.classList.remove("is-hidden");
+    }
   } catch (err) {
     showToast(err.message, "error");
   } finally {
@@ -567,6 +589,7 @@ export function registrarEventosLista(onListaActualizada) {
       eliminarParticipante(Number(btnDel.dataset.idx));
     }
   });
+  document.getElementById("part-correo").addEventListener("input", actualizarAvisoCambioCorreo);
   document.getElementById("form-participante").addEventListener("submit", guardarParticipante);
 
 }

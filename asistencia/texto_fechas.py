@@ -44,7 +44,7 @@ def fmt_fecha_con_dia(fecha):
 def parse_duracion(texto):
     """Convierte duraciones a minutos (float).
 
-    Soporta '02:15:00', '2 h 3 min', '1 hr 5 min 30 s', '45 min', decimales
+    Soporta '02:15:00', '02:40', '2 h 3 min', '1 hr 5 min 30 s', '45 min', decimales
     ('1.5 h', '1,5 h', '45,5 min'), unidades en inglés (hour/minute/second/sec)
     y formato compacto ('1h30m').
     """
@@ -55,6 +55,11 @@ def parse_duracion(texto):
     if m:
         h, mi, s = map(int, m.groups())
         return float(h * 60 + mi + s / 60.0)
+    m_hm = re.fullmatch(r"(\d+):(\d{1,2})", t)
+    if m_hm:
+        h, mi = map(int, m_hm.groups())
+        if mi < 60:
+            return float(h * 60 + mi)
     t = re.sub(r"(?<=\d),(?=\d)", ".", t)
     num = r"(?<![\d.])(\d+(?:\.\d+)?)\s*"
     fin = r"(?![a-z])"

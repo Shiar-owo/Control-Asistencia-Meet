@@ -21,11 +21,11 @@ def ruta_entrada(nombre, base_dir="."):
     if os.path.isabs(nombre) and os.path.isfile(nombre):
         return nombre
     raw_dir = os.path.join(base_dir, "raw")
-    candidatos = (
+    candidatos = [
         os.path.join(raw_dir, nombre),
-        os.path.join(raw_dir, nombre + ".csv"),
+        *(os.path.join(raw_dir, nombre + ext) for ext in (".csv", ".xlsx", ".xlsm", ".ods")),
         os.path.join(base_dir, nombre),
-    )
+    ]
     for candidato in candidatos:
         if os.path.isfile(candidato):
             return candidato

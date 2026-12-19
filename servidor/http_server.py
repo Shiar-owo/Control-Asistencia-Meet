@@ -12,7 +12,7 @@ import urllib.parse
 import webbrowser
 
 from . import seguridad
-from .estaticos import resolver_estatico
+from .estaticos import WEB_DIR, resolver_estatico
 from .rutas import RUTAS_DELETE, RUTAS_GET, RUTAS_PATCH, RUTAS_POST, RUTAS_PUT
 from .seguridad import (
     _HOSTS_COMODIN,
@@ -34,7 +34,7 @@ class ServidorAsistencia(ThreadingHTTPServer):
     def __init__(self, server_address, RequestHandlerClass, base_dir=".", downloads_dir=None, web_dir=None):
         self.base_dir = os.path.abspath(base_dir)
         self.downloads_dir = os.path.abspath(downloads_dir) if downloads_dir is not None else None
-        self.web_dir = web_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+        self.web_dir = os.path.abspath(web_dir) if web_dir is not None else WEB_DIR
         # Serializa las mutaciones de archivos (procesar, reprocesar, edición, lista).
         self.lock = threading.RLock()
         super().__init__(server_address, RequestHandlerClass)
@@ -166,21 +166,25 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
         except Exception:
             self._enviar_error_json(500, "Error interno del servidor.")
 
-    def _servir_estatico(self, ruta):
-        resuelto = resolver_estatico(ruta)
-        if resuelto is None:
-            self._enviar_error_json(404, f"Archivo estático no encontrado: {ruta}")
-            return
+    def _servir_estatico_resuelto(self, resuelto):
         archivo_real, content_type = resuelto
         with open(archivo_real, "rb") as f:
             self._enviar_bytes(200, content_type, f.read())
+
+    def _servir_estatico(self, ruta):
+        resuelto = resolver_estatico(ruta, web_dir=self.server.web_dir)
+        if resuelto is None:
+            self._enviar_error_json(404, f"Archivo estático no encontrado: {ruta}")
+            return
+        self._servir_estatico_resuelto(resuelto)
 
     def _validar_peticion(self, mutante):
         """Valida Host (anti DNS rebinding) y Origin/Referer en métodos mutantes. Devuelve True si procede."""
         try:
             host_hdr = self.headers.get("Host") or ""
             host, puerto = _separar_host_puerto(host_hdr)
-            if host is None or host not in self.server.hosts_permitidos or puerto != self.server.puerto_real:
+            puerto_hdr = 80 if puerto is None else puerto
+            if host is None or host not in self.server.hosts_permitidos or puerto_hdr != self.server.puerto_real:
                 raise _HttpError(403, "Acceso denegado: cabecera Host no permitida.")
             if mutante:
                 origen = self.headers.get("Origin")
@@ -189,7 +193,9 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
                     origen = referer if referer else None
                 if origen is not None:
                     netloc = urllib.parse.urlsplit(origen.strip()).netloc.lower()
-                    if netloc != host_hdr.strip().lower():
+                    o_host, o_puerto = _separar_host_puerto(netloc)
+                    o_puerto_eff = 80 if o_puerto is None else o_puerto
+                    if o_host != host or o_puerto_eff != puerto_hdr:
                         raise _HttpError(403, "Acceso denegado: origen no permitido.")
         except _HttpError as err:
             self.close_connection = True
@@ -202,9 +208,9 @@ class ManejadorAsistencia(BaseHTTPRequestHandler):
             return
         ruta = urllib.parse.urlsplit(self.path).path
         if not mutante:
-            resuelto = resolver_estatico(ruta)
+            resuelto = resolver_estatico(ruta, web_dir=self.server.web_dir)
             if resuelto is not None:
-                self._ejecutar_seguro(lambda: self._servir_estatico(ruta))
+                self._ejecutar_seguro(lambda: self._servir_estatico_resuelto(resuelto))
                 return
         handler = tabla.get(ruta)
         if handler is None:

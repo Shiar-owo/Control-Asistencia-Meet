@@ -618,3 +618,39 @@ class TestAuditoriaIngestaReproceso(BaseWorkspaceTest):
                 self._ingestar("01-12-2026", [["a", "b", "jperez@ejemplo.test", "3 h"]])
         self.assertFalse(os.path.exists(os.path.join(self.base_dir, "reportes", "01-12-2026.csv")))
         self.assertFalse(os.path.exists(os.path.join(self.base_dir, "raw", "01-12-2026.csv")))
+
+    def test_ingestar_sobrescribir_preserva_justificados_e_inactivos(self):
+        # Día 1 inicial con Carlos ausente y Lucía asistiendo
+        self._ingestar("01-12-2026", [["Lucía", "Quispe", "lquispe@ejemplo.test", "3 h"]])
+        asistencia.actualizar_registro(
+            "01-12-2026",
+            "cramirez@ejemplo.test",
+            "J",
+            "Justificación médica",
+            base_dir=self.base_dir,
+        )
+        # Pasar a Lucía a Inactivo
+        asistencia.editar_participante(
+            "lquispe@ejemplo.test",
+            "Quispe Mamani",
+            "Lucía Sofía",
+            "lquispe@ejemplo.test",
+            base_dir=self.base_dir,
+            activo=False,
+        )
+
+        # Conflicto sin sobrescribir informa justificados_existentes
+        conf = self._ingestar("01-12-2026", [["José", "Pérez", "jperez@ejemplo.test", "3 h"]], sobrescribir=False)
+        self.assertTrue(conf["conflicto"])
+        self.assertEqual(conf["justificados_existentes"], 1)
+
+        # Sobrescribir conserva J + observación de Carlos y fila histórica de Lucía Inactivo
+        sob = self._ingestar("01-12-2026", [["José", "Pérez", "jperez@ejemplo.test", "3 h"]], sobrescribir=True)
+        self.assertFalse(sob["conflicto"])
+        self.assertEqual(sob["preservados_justificados"], 1)
+        self.assertEqual(sob["preservados_inactivos"], 1)
+        por_c = {r["correo"]: r for r in sob["registros"]}
+        self.assertEqual(por_c["cramirez@ejemplo.test"]["asistencia"], "J")
+        self.assertEqual(por_c["cramirez@ejemplo.test"]["observaciones"], "Justificación médica")
+        self.assertEqual(por_c["lquispe@ejemplo.test"]["asistencia"], "A")
+        self.assertEqual(por_c["jperez@ejemplo.test"]["asistencia"], "A")

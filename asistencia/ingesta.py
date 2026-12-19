@@ -62,9 +62,22 @@ def ingestar_informe(
     raw_ruta = os.path.join(base_dir, "raw", archivo)
     reporte_ruta = os.path.join(base_dir, "reportes", archivo)
     raw_existe = buscar_raw_por_fecha(fecha, base_dir=base_dir) is not None
-    reporte_existe = buscar_reporte_por_fecha(fecha, base_dir=base_dir) is not None
+    ruta_rep_previo = buscar_reporte_por_fecha(fecha, base_dir=base_dir)
+    reporte_existe = ruta_rep_previo is not None
 
     if not sobrescribir and (raw_existe or reporte_existe):
+        justificados_existentes = 0
+        if ruta_rep_previo:
+            try:
+                _, datos_prev, cols_prev, _ = _leer_reporte_con_meta(ruta_rep_previo)
+                asis_i = cols_prev.get("asis")
+                if asis_i is not None:
+                    justificados_existentes = sum(
+                        1 for f in datos_prev
+                        if asis_i < len(f) and f[asis_i].strip().upper() == "J"
+                    )
+            except ValueError:
+                pass
         return {
             "conflicto": True,
             "fecha": f"{fecha:%d-%m-%Y}",
@@ -72,6 +85,7 @@ def ingestar_informe(
             "archivo": archivo,
             "raw_existe": raw_existe,
             "reporte_existe": reporte_existe,
+            "justificados_existentes": justificados_existentes,
         }
 
     lista_ruta = ruta_lista(base_dir=base_dir)
@@ -84,6 +98,8 @@ def ingestar_informe(
     else:
         data = contenido_bytes.encode("utf-8-sig") if isinstance(contenido_bytes, str) else contenido_bytes
 
+    preservados_inactivos = 0
+    preservados_justificados = 0
     tmp_valid = None
     try:
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".csv", delete=False) as tmp:
@@ -91,6 +107,26 @@ def ingestar_informe(
             tmp.write(data)
             tmp.flush()
         eval_res = evaluar_asistencia(lista_ruta, tmp_valid, minimo=minimo, margen_casi=margen_casi)
+        if sobrescribir and ruta_rep_previo:
+            _, datos_lista, _, _, cor_i, est_i = _cargar_participantes_con_estado(lista_ruta)
+            correos_inactivos = {
+                norm(f[cor_i]) for f in datos_lista
+                if not _es_fila_activa(f, est_i) and norm(f[cor_i])
+            }
+            preservados_inactivos = _preservar_filas_inactivos_en_reproceso(
+                eval_res,
+                ruta_rep_previo,
+                correos_inactivos,
+                tmp_valid,
+                minimo,
+                margen_casi,
+            )
+            preservados_justificados = _preservar_justificados_en_reproceso(
+                eval_res,
+                ruta_rep_previo,
+                tmp_valid,
+                minimo,
+            )
     finally:
         if tmp_valid and os.path.exists(tmp_valid):
             try:
@@ -131,6 +167,8 @@ def ingestar_informe(
         "resumen": eval_res["resumen"],
         "registros": eval_res["registros"],
         "fuera_de_lista": eval_res["fuera_de_lista"],
+        "preservados_inactivos": preservados_inactivos,
+        "preservados_justificados": preservados_justificados,
     }
 
 
@@ -353,6 +391,8 @@ def reprocesar_dia(fecha_str, minimo=MINUTOS_MINIMOS, base_dir=".", margen_casi=
         "resumen": eval_res["resumen"],
         "registros": eval_res["registros"],
         "fuera_de_lista": eval_res["fuera_de_lista"],
+        "preservados_inactivos": preservados_inactivos,
+        "preservados_justificados": preservados_justificados,
     }
 
 

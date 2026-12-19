@@ -277,8 +277,10 @@ export function renderMatrizVisual() {
     return;
   }
 
-  const correosPermitidos = new Set(state.matrizEstudiantes.map((e) => normTexto(e.correo)));
-  const filas = (m.filas || []).filter((f) => correosPermitidos.has(normTexto(f.correo)));
+  const filasPorCorreo = new Map((m.filas || []).map((f) => [normTexto(f.correo), f]));
+  const filas = state.matrizEstudiantes
+    .map((e) => filasPorCorreo.get(normTexto(e.correo)))
+    .filter(Boolean);
 
   if (!filas.length) {
     cont.innerHTML = `<p class="empty-state">No hay estudiantes que coincidan con los filtros aplicados.</p>`;

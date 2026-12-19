@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from unittest.mock import patch
 
 import app
@@ -289,4 +290,41 @@ class TestApiSeguridad(BaseApiTest):
         self.assertEqual(app._separar_host_puerto("LocalHost:80"), ("localhost", 80))
         self.assertEqual(app._host_para_url("0.0.0.0"), "127.0.0.1")
         self.assertFalse(app.ServidorAsistencia.allow_reuse_address and os.name == "nt")
+
+    def test_web_dir_personalizado_y_host_puerto_80(self):
+        from servidor.estaticos import WEB_DIR
+        self.assertEqual(self.srv.web_dir, WEB_DIR)
+
+        with tempfile.TemporaryDirectory() as custom_web:
+            with open(os.path.join(custom_web, "index.html"), "w", encoding="utf-8") as f:
+                f.write("<h1>Custom Web</h1>")
+            srv_custom = app.ServidorAsistencia(
+                ("127.0.0.1", 0),
+                app.ManejadorAsistencia,
+                base_dir=self.base_dir,
+                web_dir=custom_web,
+            )
+            t = threading.Thread(target=srv_custom.serve_forever, daemon=True)
+            t.start()
+            try:
+                import http.client
+                conn = http.client.HTTPConnection("127.0.0.1", srv_custom.server_address[1], timeout=5)
+                conn.request("GET", "/")
+                resp = conn.getresponse()
+                body = resp.read().decode("utf-8")
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertIn("Custom Web", body)
+            finally:
+                srv_custom.shutdown()
+                srv_custom.server_close()
+
+        # Simular servidor escuchando en puerto 80: Host sin :80 debe aceptarse
+        prev_puerto = self.srv.puerto_real
+        self.srv.puerto_real = 80
+        try:
+            status, _, _ = self._raw_http("GET", "/api/config", {"Host": "localhost"})
+            self.assertEqual(status, 200)
+        finally:
+            self.srv.puerto_real = prev_puerto
 

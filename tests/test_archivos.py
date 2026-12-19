@@ -153,6 +153,46 @@ class TestAuditoriaArchivos(BaseWorkspaceTest):
             "1 hour 5 minutes 30 seconds": 65.5, "2 hours": 120.0,
             "10 sec": 10 / 60, "3 secs": 3 / 60, "1h30m": 90.0,
             "2h5m30s": 125.5, "2 h 40 min": 160.0, "02:15:00": 135.0,
+            "02:40": 160.0, "02:75": 0.0,
         }
         for texto, esperado in casos.items():
             self.assertAlmostEqual(asistencia.parse_duracion(texto), esperado, msg=texto)
+
+    def test_ods_tiempo_con_text_p_hh_mm_y_multihoja(self):
+        import io
+        import zipfile
+
+        content_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<office:document-content '
+            'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            '<office:body><office:spreadsheet>'
+            '<table:table table:name="Resumen">'
+            '<table:table-row><table:table-cell office:value-type="string"><text:p>Portada</text:p></table:table-cell></table:table-row>'
+            '</table:table>'
+            '<table:table table:name="Asistencia">'
+            '<table:table-row>'
+            '<table:table-cell office:value-type="string"><text:p>Nombre</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>Apellido</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>Correo electrónico</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>Duración</text:p></table:table-cell>'
+            '</table:table-row>'
+            '<table:table-row>'
+            '<table:table-cell office:value-type="string"><text:p>José Luis</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>Pérez Gómez</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>jperez@ejemplo.test</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="time" office:time-value="PT02H40M00S"><text:p>02:40</text:p></table:table-cell>'
+            '</table:table-row>'
+            '</table:table>'
+            '</office:spreadsheet></office:body></office:document-content>'
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("content.xml", content_xml)
+
+        res = asistencia.ingestar_informe("meet 18-12-2026.ods", buf.getvalue(), base_dir=self.base_dir)
+        self.assertEqual(res["resumen"]["asistencias"], 1)
+        por_c = {r["correo"]: r for r in res["registros"]}
+        self.assertAlmostEqual(por_c["jperez@ejemplo.test"]["minutos"], 160.0)

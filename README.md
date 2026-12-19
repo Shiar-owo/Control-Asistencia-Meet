@@ -141,7 +141,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
    - **Tiempo mínimo configurable**: selector de **Horas** y **Minutos** (por defecto `2 h 35 min` = `155` min), con botón para restaurar el valor predeterminado.
    - **Escaneo automático de Descargas**: detecta todos los informes compatibles con Meet (`.csv`, `.xlsx`, `.xlsm`, `.ods`) o con nombre típico dentro de tu carpeta de Descargas (`XDG_DOWNLOAD_DIR`, `~/Downloads` o `~/Descargas`), indicando si la fecha ya fue procesada, con buscador, filtro **Solo pendientes**, lista paginada y tablas de resultados con paginación configurable.
    - **Subida manual y por lotes**: arrastra o selecciona uno o varios CSV a la vez, incluidos los nombres originales descargados desde Google Meet (por ejemplo, `"Informe de asistencia a ano-bzrt-fpf (2026-12-08 15:39).csv"`).
-   - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir.
+   - **Detección de fecha, día y conflictos**: extrae automáticamente fechas `YYYY-MM-DD`, `DD-MM-YYYY` o `DD-MM-YY` del nombre del archivo (si no encuentra fecha, permite indicarla manualmente), muestra el día de la semana (`Lunes`, `Martes`, ...) según el calendario, normaliza el guardado en `raw/DD-MM-YYYY.csv` y genera `reportes/DD-MM-YYYY.csv` registrando `Tiempo mínimo considerado:`. Si la fecha ya existe, solicita confirmación antes de sobrescribir y conserva sin modificar las asistencias justificadas (`J`), sus observaciones y los registros históricos de inactivos.
    - **Modo oscuro**: botón en la barra superior para alternar entre tema claro y oscuro con persistencia local.
 
 2. **Por día**
@@ -162,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
 4. **Resumen y Matriz**
    - **Gráfica SVG interactiva** con la tendencia diaria de asistencia.
    - **Tabla resumen** y **Matriz visual (`Estudiante × Días`)** con paginación configurable (`10`, `25`, `50`, `100` o `Todos`), filtros por rango de fechas, búsqueda, faltas totales mínimas, faltas consecutivas mínimas y ordenamiento (alfabético, más faltas o menor porcentaje).
-   - **Consolidado en hoja de cálculo**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` y lo abre directamente en la aplicación predeterminada del sistema (Excel, LibreOffice Calc, etc.).
+   - **Consolidado en hoja de cálculo**: exporta `reportes/consolidado_<desde>_a_<hasta>.csv` (con `Estado`, `Asistencias`, `Faltas`, `Justificados`, `Porcentaje (%)`, `% c/ Justificados`, `Permanencia promedio`, rachas y columnas por fecha) y lo abre directamente en la aplicación predeterminada del sistema (Excel, LibreOffice Calc, etc.).
 
 5. **Lista base**
    - Permite **importar un CSV** (arrastrar o seleccionar) para crear, **reemplazar** o **combinar** `lista.csv` deduplicando correos automáticamente.

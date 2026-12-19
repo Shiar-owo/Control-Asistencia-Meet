@@ -217,3 +217,23 @@ class TestAuditoriaDescargasYCLI(BaseWorkspaceTest):
             env=dict(os.environ, PYTHONPATH=REPO_ROOT),
         )
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ruta_entrada_multiformato_y_resolver_lista_con_subcarpeta(self):
+        import script_asistencia
+        from tests.helpers import _crear_xlsx_bytes
+
+        ruta_xlsx = os.path.join(self.base_dir, "raw", "08-12-2026.xlsx")
+        os.makedirs(os.path.dirname(ruta_xlsx), exist_ok=True)
+        with open(ruta_xlsx, "wb") as f:
+            f.write(_crear_xlsx_bytes([self.ENC_MEET]))
+        self.assertEqual(asistencia.ruta_entrada("08-12-2026", base_dir=self.base_dir), ruta_xlsx)
+
+        sub_lista = os.path.join(self.base_dir, "sub", "lista.csv")
+        os.makedirs(os.path.dirname(sub_lista), exist_ok=True)
+        _escribir_csv(sub_lista, ["Nombre", "Apellido", "Correo"], [["A", "B", "a@ejemplo.test"]])
+        cwd_prev = os.getcwd()
+        try:
+            os.chdir(self.base_dir)
+            self.assertEqual(os.path.abspath(script_asistencia._resolver_lista("sub/lista.csv")), sub_lista)
+        finally:
+            os.chdir(cwd_prev)

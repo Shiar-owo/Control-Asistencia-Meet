@@ -2,6 +2,7 @@
 
 import datetime
 import os
+import re
 import shutil
 import tempfile
 
@@ -28,7 +29,7 @@ def listar_participantes(q=None, base_dir="."):
     if q and q.strip():
         participantes = [
             p for p in participantes
-            if _coincide_busqueda(q, p["apellidos"], p["nombres"], p["correo"], p["estado"])
+            if _coincide_busqueda(q, p["apellidos"], p["nombres"], p["correo"])
         ]
     participantes.sort(key=lambda p: (norm(p["apellidos"]), norm(p["nombres"])))
     return participantes
@@ -49,12 +50,21 @@ def respaldar_lista(base_dir="."):
     return destino
 
 
+_EMAIL_BASICO_RE = re.compile(r"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$")
+
+
+def _es_correo_valido(correo):
+    return bool(_EMAIL_BASICO_RE.fullmatch((correo or "").strip()))
+
+
 def _validar_datos_participante(apellidos, nombres, correo):
     ape = (apellidos or "").strip()
     nom = (nombres or "").strip()
     cor = (correo or "").strip()
     if not ape or not nom or not cor:
         raise ValueError("Apellidos, nombres y correo son obligatorios.")
+    if not _es_correo_valido(cor):
+        raise ValueError(f"El correo '{cor}' no tiene un formato válido.")
     return ape, nom, cor
 
 
@@ -193,7 +203,7 @@ def _parsear_lista_csv_bytes(contenido_bytes):
     for fila in datos_in:
         fila = [(c or "").strip() for c in fila]
         cor_norm = norm(fila[cor_in])
-        if not cor_norm:
+        if not cor_norm or not _es_correo_valido(fila[cor_in]):
             sin_correo += 1
             continue
         if cor_norm in vistos_in:
@@ -214,9 +224,10 @@ def previsualizar_importar_lista_csv(contenido_bytes, modo="combinar", base_dir=
     if modo_norm not in ("reemplazar", "combinar"):
         raise ValueError("El modo de importación debe ser 'reemplazar' o 'combinar'.")
 
-    _, filas_validas, nom_in, ape_in, cor_in, _, omitidos_dup_archivo, sin_correo = _parsear_lista_csv_bytes(
+    _, filas_validas, nom_in, ape_in, cor_in, est_in, omitidos_dup_archivo, sin_correo = _parsear_lista_csv_bytes(
         contenido_bytes
     )
+    activos_in = sum(1 for f in filas_validas if _es_fila_activa(f, est_in))
 
     try:
         ruta_existente = ruta_lista(base_dir=base_dir)
@@ -245,7 +256,7 @@ def previsualizar_importar_lista_csv(contenido_bytes, modo="combinar", base_dir=
             "omitidos_duplicados": omitidos_dup_archivo,
             "omitidos_sin_correo": sin_correo,
             "total_resultante": len(nuevos),
-            "activos_resultante": len(nuevos),
+            "activos_resultante": activos_in,
         }
 
     _, datos_ex, nom_ex, ape_ex, cor_ex, est_ex = _cargar_participantes_con_estado(ruta_existente)
@@ -319,7 +330,7 @@ def previsualizar_importar_lista_csv(contenido_bytes, modo="combinar", base_dir=
         activos_resultante = mantenidos_count + len(reactivados) + len(nuevos)
     else:
         total_resultante = len(filas_validas)
-        activos_resultante = len(filas_validas)
+        activos_resultante = activos_in
 
     return {
         "ok": True,
