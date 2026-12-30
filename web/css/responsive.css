@@ -53,6 +53,16 @@
     padding: 14px;
   }
 
+  .dia-fecha-hero {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .dia-hero-fecha {
+    font-size: 18px;
+    white-space: normal;
+  }
+
   .dia-toolbar-actions-row {
     padding: 10px 14px;
   }

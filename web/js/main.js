@@ -51,7 +51,8 @@ export function cambiarTab(tabName, opts = {}) {
   if (tabName === "subir") {
     cargarDescargas();
   } else if (tabName === "dia") {
-    cargarDiasYReporte();
+    // Al entrar a "Por día" siempre se muestra el último día procesado.
+    cargarDiasYReporte({ irAlUltimo: true });
     requestAnimationFrame(actualizarStickyDia);
   } else if (tabName === "estudiante") {
     const correoObj = opts.correoEstudiante || state.estudianteSeleccionadoCorreo;

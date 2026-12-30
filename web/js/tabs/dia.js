@@ -7,7 +7,9 @@ import { pedirConfirmacion } from "../ui/modales.js";
 import { renderAuditFueraDeLista, renderTablaAsistenciaHtml } from "../ui/tabla-asistencia.js";
 import { copiarAlPortapapeles, showToast } from "../ui/toast.js";
 import {
+  MESES_NOMBRE,
   debounce,
+  diaSemanaDmy,
   dmyToIso,
   escapeHtml,
   fmtFechaConDia,
@@ -93,6 +95,48 @@ export function mesClaveDeDia(dia) {
   return m ? `${m[2]}-${m[1]}` : "";
 }
 
+/** Pinta la fecha destacada del reporte (tile de calendario + día de la semana). */
+export function renderFechaHero(diaObj, idx = -1, total = 0) {
+  const hero = document.getElementById("dia-fecha-hero");
+  if (!hero) return;
+  const mesEl = document.getElementById("dia-hero-mes");
+  const diaEl = document.getElementById("dia-hero-dia");
+  const anioEl = document.getElementById("dia-hero-anio");
+  const fechaEl = document.getElementById("dia-hero-fecha");
+  const posEl = document.getElementById("dia-hero-posicion");
+  const chipUltimo = document.getElementById("dia-hero-ultimo");
+  const btnUltimo = document.getElementById("btn-dia-ir-ultimo");
+
+  const m = diaObj ? /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(diaObj.fecha || "")) : null;
+  if (!m) {
+    hero.classList.add("is-empty");
+    hero.removeAttribute("title");
+    mesEl.textContent = "---";
+    diaEl.textContent = "--";
+    anioEl.textContent = "----";
+    fechaEl.textContent = "Sin reporte";
+    posEl.textContent = "Aún no hay días registrados";
+    chipUltimo.classList.add("is-hidden");
+    btnUltimo.classList.add("is-hidden");
+    return;
+  }
+
+  const [, dd, mm, yyyy] = m;
+  const mesNombre = MESES_NOMBRE[Number(mm) - 1] || mm;
+  const diaSemana = diaSemanaDmy(diaObj.fecha, diaObj.dia_semana);
+  const esUltimo = total > 0 && idx === total - 1;
+
+  hero.classList.remove("is-empty");
+  hero.title = `${diaSemana}, ${Number(dd)} de ${mesNombre.toLowerCase()} de ${yyyy} (${diaObj.fecha})`;
+  mesEl.textContent = mesNombre.slice(0, 3);
+  diaEl.textContent = dd;
+  anioEl.textContent = yyyy;
+  fechaEl.textContent = diaSemana || diaObj.fecha;
+  posEl.textContent = total > 0 && idx >= 0 ? `Día ${idx + 1} de ${total} registrados` : "";
+  chipUltimo.classList.toggle("is-hidden", !esUltimo);
+  btnUltimo.classList.toggle("is-hidden", esUltimo || total === 0);
+}
+
 export function poblarSelectoresDia() {
   const mesSel = document.getElementById("dia-mes-selector");
   const diaSel = document.getElementById("dia-selector");
@@ -111,6 +155,7 @@ export function poblarSelectoresDia() {
     }
     if (btnAnt) btnAnt.disabled = true;
     if (btnSig) btnSig.disabled = true;
+    renderFechaHero(null);
     return;
   }
 
@@ -135,7 +180,7 @@ export function poblarSelectoresDia() {
 
   mesSel.innerHTML = Array.from(mesesMap.entries())
     .map(([mk, lista]) => {
-      const label = `${fmtMesClave(mk)} (${lista.length} ${lista.length === 1 ? "día" : "días"})`;
+      const label = `${fmtMesClave(mk)} · ${lista.length} ${lista.length === 1 ? "día" : "días"}`;
       return `<option value="${escapeHtml(mk)}">${escapeHtml(label)}</option>`;
     })
     .join("");
@@ -144,22 +189,42 @@ export function poblarSelectoresDia() {
   const diasDelMes = mesesMap.get(state.diaMesSeleccionado) || [];
   diaSel.innerHTML = diasDelMes
     .map((d) => {
-      const etiqueta = `${fmtFechaConDia(d.fecha, d.dia_semana)} — ${d.porcentaje}% (${d.asistencias}/${d.total} A)`;
+      // Solo día y día de la semana: mes/año ya están en el selector de mes y el resumen va aparte.
+      const etiqueta = `${String(d.fecha).slice(0, 2)} · ${diaSemanaDmy(d.fecha, d.dia_semana)}`;
       return `<option value="${escapeHtml(d.fecha)}">${escapeHtml(etiqueta)}</option>`;
     })
     .join("");
   diaSel.value = state.diaSeleccionado;
 
   if (irInput) {
-    irInput.value = diaObjActual.fecha_iso || dmyToIso(diaObjActual.fecha);
+    // Se deja vacío para no repetir la fecha ya destacada; solo se acota al rango registrado.
+    const primero = state.dias[0];
+    const ultimo = state.dias[state.dias.length - 1];
+    irInput.value = "";
+    irInput.min = primero.fecha_iso || dmyToIso(primero.fecha);
+    irInput.max = ultimo.fecha_iso || dmyToIso(ultimo.fecha);
   }
 
   const idxGlobal = state.dias.findIndex((d) => d.fecha === state.diaSeleccionado);
-  if (btnAnt) btnAnt.disabled = idxGlobal <= 0;
-  if (btnSig) btnSig.disabled = idxGlobal < 0 || idxGlobal >= state.dias.length - 1;
+  const total = state.dias.length;
+  if (btnAnt) {
+    btnAnt.disabled = idxGlobal <= 0;
+    const prev = idxGlobal > 0 ? state.dias[idxGlobal - 1] : null;
+    btnAnt.title = prev ? `Día anterior: ${fmtFechaConDia(prev.fecha, prev.dia_semana)}` : "No hay un día registrado anterior";
+  }
+  if (btnSig) {
+    btnSig.disabled = idxGlobal < 0 || idxGlobal >= total - 1;
+    const sig = idxGlobal >= 0 && idxGlobal < total - 1 ? state.dias[idxGlobal + 1] : null;
+    btnSig.title = sig ? `Día siguiente: ${fmtFechaConDia(sig.fecha, sig.dia_semana)}` : "No hay un día registrado siguiente";
+  }
+  renderFechaHero(diaObjActual, idxGlobal, total);
 }
 
-export async function cargarDiasYReporte() {
+/**
+ * Carga la lista de días y el reporte seleccionado.
+ * Con `irAlUltimo` (al entrar a la pestaña) siempre se abre el último día procesado.
+ */
+export async function cargarDiasYReporte({ irAlUltimo = false } = {}) {
   try {
     const data = await apiJson("/api/dias");
     state.dias = data.dias || [];
@@ -185,9 +250,14 @@ export async function cargarDiasYReporte() {
       return;
     }
 
+    const ultimoDia = state.dias[state.dias.length - 1].fecha;
+    if (irAlUltimo && state.diaSeleccionado !== ultimoDia) {
+      state.diaPagina = 1;
+      state.diaAuditPagina = 1;
+    }
     const existeActual = state.dias.some((d) => d.fecha === state.diaSeleccionado);
-    if (!existeActual) {
-      state.diaSeleccionado = state.dias[state.dias.length - 1].fecha;
+    if (irAlUltimo || !existeActual) {
+      state.diaSeleccionado = ultimoDia;
     }
 
     poblarSelectoresDia();
@@ -629,6 +699,14 @@ export function registrarEventosDia() {
       cargarReporteDia({ recargarTodos: true });
     }
   });
+  document.getElementById("btn-dia-ir-ultimo").addEventListener("click", () => {
+    if (!state.dias.length) return;
+    state.diaSeleccionado = state.dias[state.dias.length - 1].fecha;
+    state.diaPagina = 1;
+    state.diaAuditPagina = 1;
+    poblarSelectoresDia();
+    cargarReporteDia({ recargarTodos: true });
+  });
   document.getElementById("dia-ir-fecha").addEventListener("change", (e) => {
     const iso = e.target.value;
     if (!iso) return;
@@ -642,7 +720,7 @@ export function registrarEventosDia() {
       cargarReporteDia({ recargarTodos: true });
     } else {
       showToast(`No hay reporte registrado para el ${fmtFechaConDia(dmy)}.`, "warning");
-      e.target.value = dmyToIso(state.diaSeleccionado);
+      e.target.value = "";
     }
   });
   document.getElementById("btn-dia-abrir-reporte").addEventListener("click", () => {
