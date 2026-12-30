@@ -331,53 +331,60 @@
       <div class="dia-sticky-sentinel" id="dia-sticky-sentinel" aria-hidden="true"></div>
       <div class="card dia-toolbar-card" id="dia-toolbar-card">
         <div class="dia-toolbar-top">
+          <div class="dia-fecha-hero is-empty" id="dia-fecha-hero">
+            <button type="button" class="dia-hero-nav" id="btn-dia-anterior" title="Día registrado anterior" aria-label="Día registrado anterior" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <div class="dia-hero-tile" aria-hidden="true">
+              <span class="dia-hero-tile-mes" id="dia-hero-mes">---</span>
+              <span class="dia-hero-tile-dia" id="dia-hero-dia">--</span>
+              <span class="dia-hero-tile-anio" id="dia-hero-anio">----</span>
+            </div>
+            <div class="dia-hero-texto" aria-live="polite">
+              <span class="dia-hero-eyebrow">Reporte del día</span>
+              <span class="dia-hero-fecha" id="dia-hero-fecha">Sin reporte</span>
+              <div class="dia-hero-meta">
+                <span id="dia-hero-posicion">Aún no hay días registrados</span>
+                <span class="dia-hero-chip is-latest is-hidden" id="dia-hero-ultimo">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  Más reciente
+                </span>
+                <button type="button" class="dia-hero-chip is-action is-hidden" id="btn-dia-ir-ultimo" title="Ir al último día procesado">
+                  Ir al más reciente
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="13 17 18 12 13 7"></polyline>
+                    <polyline points="6 17 11 12 6 7"></polyline>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <button type="button" class="dia-hero-nav" id="btn-dia-siguiente" title="Día registrado siguiente" aria-label="Día registrado siguiente" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+
           <div class="dia-picker-pod">
             <div class="dia-picker-grid">
               <div class="field-group dia-mes-field">
-                <label for="dia-mes-selector">
-                  <svg class="dia-field-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="4" width="18" height="18" rx="2"></rect>
-                    <line x1="16" y1="2" x2="16" y2="6"></line>
-                    <line x1="8" y1="2" x2="8" y2="6"></line>
-                    <line x1="3" y1="10" x2="21" y2="10"></line>
-                  </svg>
-                  <span>Mes</span>
-                </label>
+                <label for="dia-mes-selector">Mes</label>
                 <select id="dia-mes-selector">
                   <option value="">Cargando...</option>
                 </select>
               </div>
               <div class="field-group dia-fecha-field">
-                <label for="dia-selector">
-                  <svg class="dia-field-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <polyline points="12 6 12 12 16 14"></polyline>
-                  </svg>
-                  <span>Fecha del reporte</span>
-                </label>
-                <div class="dia-nav-group">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-anterior" title="Día registrado anterior" aria-label="Día registrado anterior" disabled>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="15 18 9 12 15 6"></polyline>
-                    </svg>
-                  </button>
-                  <select id="dia-selector">
-                    <option value="">Cargando días...</option>
-                  </select>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dia-siguiente" title="Día registrado siguiente" aria-label="Día registrado siguiente" disabled>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="9 18 15 12 9 6"></polyline>
-                    </svg>
-                  </button>
-                </div>
+                <label for="dia-selector">Día</label>
+                <select id="dia-selector">
+                  <option value="">Cargando días...</option>
+                </select>
               </div>
               <div class="field-group dia-ir-field">
-                <label for="dia-ir-fecha">
-                  <svg class="dia-field-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
-                  </svg>
-                  <span>Ir a fecha</span>
-                </label>
+                <label for="dia-ir-fecha">Ir a fecha</label>
                 <input type="date" id="dia-ir-fecha" title="Saltar directamente a una fecha del calendario">
               </div>
             </div>

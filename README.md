@@ -145,7 +145,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\desinstalar_servicio_windows.
    - **Modo oscuro**: botón en la barra superior para alternar entre tema claro y oscuro con persistencia local.
 
 2. **Por día**
-   - Barra superior fija (*sticky*) al desplazarse por el listado, con selector agrupado por **Mes**, selector de **Fecha del reporte** (con el día de la semana junto a cada fecha), navegación rápida día anterior/siguiente y salto directo por calendario (`Ir a fecha`).
+   - Al entrar a la pestaña siempre se abre el **último día procesado** (fecha más reciente en `reportes/`).
+   - Barra superior fija (*sticky*) al desplazarse por el listado, con la **fecha del reporte destacada** (tarjeta tipo calendario con día de la semana, posición `Día N de M`, distintivo *Más reciente* o atajo *Ir al más reciente*) y flechas día anterior/siguiente; selectores compactos de **Mes** y **Día** (sin repetir porcentajes, que se muestran solo en el resumen) y salto directo por calendario (`Ir a fecha`).
    - Botón de acceso directo **Fuera de lista** (con contador) que abre y desplaza suavemente hacia la sección de auditoría `En Meet pero fuera de lista.csv`.
    - Paginación configurable (`10`, `25`, `50`, `100` o `Todos`) sobre la tabla diaria, combinable con búsqueda y filtros por estado.
    - Muestra explícitamente el **`Tiempo mínimo considerado:`** en cada reporte (leyéndolo del propio CSV o desde reportes históricos compatibles).
